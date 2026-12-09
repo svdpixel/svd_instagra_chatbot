@@ -9,6 +9,7 @@ import { createApp } from "../src/app.js";
 import { createClaude } from "../src/claude.js";
 import { loadConfig } from "../src/config.js";
 import { splitText } from "../src/instagram.js";
+import { systemPrompt, svdPixel } from "../src/profile.js";
 
 const SECRET = "test-app-secret";
 const GRAPH = "https://graph.facebook.com/v27.0";
@@ -23,7 +24,7 @@ async function makeBot(env = {}, { accounts = [{ id: "IGACC", username: "svdpixe
     IG_VERIFY_TOKEN: "verify-me", DEBOUNCE_MS: "40", TELEGRAM_BOT_TOKEN: "tg-token", TELEGRAM_CHAT_ID: "42", ...env,
   });
   const calls = [], requests = [], logs = [];
-  let reply = "Hi! I'm SVD Pixel's AI assistant.", delay = 0, onSend = null, mid = 0;
+  let reply = "Hi! Yes, we build websites.", delay = 0, onSend = null, mid = 0;
 
   async function ai(args) {
     calls.push(args);
@@ -111,17 +112,17 @@ test("a webhook without a signature or with a wrong one is rejected", async () =
   assert.equal(await bot.post({ object: "instagram", entry: [] }), 200);
 });
 
-test("a DM gets one reply through the Send API; the first reply carries the AI disclosure", async () => {
+test("a DM gets one reply through the Send API, with no extra notes in a new chat", async () => {
   assert.equal(await bot.dm("C1", "m1", "Hello, how does this work?"), 200);
   await settle();
   assert.equal(bot.calls.length, 1);
-  assert.match(bot.calls[0].system, /AI assistant on SVD Pixel's Instagram/);
-  assert.match(bot.calls[0].notes, /first reply to this person/);
+  assert.match(bot.calls[0].system, /direct messages on the Instagram account of SVD Pixel/);
+  assert.equal(bot.calls[0].notes, "");
   assert.deepEqual(bot.calls[0].messages, [{ role: "user", content: "Hello, how does this work?" }]);
   const send = bot.sends().at(-1);
   assert.equal(send.url, `${GRAPH}/IGACC/messages`);
   assert.equal(send.headers.Authorization, "Bearer test-token");
-  assert.deepEqual(send.body, { recipient: { id: "C1" }, message: { text: "Hi! I'm SVD Pixel's AI assistant." } });
+  assert.deepEqual(send.body, { recipient: { id: "C1" }, message: { text: "Hi! Yes, we build websites." } });
 });
 
 test("Meta's retry of the same message is ignored", async () => {
@@ -130,7 +131,7 @@ test("Meta's retry of the same message is ignored", async () => {
   assert.equal(bot.calls.length, 1);
 });
 
-test("later replies: same cacheable instructions, no disclosure note, history included", async () => {
+test("later replies: same cacheable instructions, no notes, history included", async () => {
   bot.reply = "It answers your DMs 24/7.";
   await bot.dm("C1", "m2", "And what does it do?");
   await settle();
@@ -180,7 +181,6 @@ test("a hand-typed outreach message doesn't pause it; the reply is answered with
   await settle();
   const call = bot.calls.at(-1);
   assert.match(call.notes, /wrote to this person by hand[\s\S]*Want a 2-minute demo/);
-  assert.match(call.notes, /first reply to this person/);
   assert.deepEqual(call.messages, [{ role: "user", content: "Yes, tell me more" }]);
   assert.deepEqual(bot.sends().at(-1).body.recipient, { id: "C4" });
 });
@@ -366,6 +366,21 @@ test("Claude request: cached instructions, notes, low effort, fallbacks on Opus,
 
   response.stop_reason = "refusal";
   assert.deepEqual(await opus({ system: "S", notes: "", messages: [{ role: "user", content: "x" }] }), { text: "", refused: true });
+});
+
+test("instructions: no price, booking link or website until Nika sets them; it says it's an AI only when asked", () => {
+  const plain = systemPrompt({ price: "", bookingLink: "", website: "", email: "hi@example.com" });
+  assert.match(plain, /Never name, estimate or hint at a price/);
+  assert.match(plain, /ask for their business name \(or Instagram\) and a good time/);
+  assert.match(plain, /Contact: email hi@example\.com\./);
+  assert.match(plain, /Bring up that you're an AI only when they ask/);
+  assert.doesNotMatch(plain, /Contact: website/);
+  const filled = systemPrompt({ price: "From $20 a month.", bookingLink: "https://cal.example/demo", website: "svdpixel.com", email: "" });
+  assert.match(filled, /Price: From \$20 a month\. For anything beyond that/);
+  assert.match(filled, /send this link: https:\/\/cal\.example\/demo/);
+  assert.match(filled, /Contact: website svdpixel\.com\./);
+  assert.doesNotMatch(filled, /you don't know them/);
+  assert.equal(systemPrompt(svdPixel), systemPrompt(svdPixel), "the instructions must not change between calls, or caching breaks");
 });
 
 test("settings: BOT_MODEL and BOT_EFFORT are used; Claude Code's own CLAUDE_EFFORT is ignored", () => {

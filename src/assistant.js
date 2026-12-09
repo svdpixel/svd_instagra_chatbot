@@ -15,6 +15,23 @@ const DAY = 24 * HOUR;
 const HANDOFF = /\[\s*HANDOFF\s*\]/i;
 const HANDOFF_ALL = /\[\s*HANDOFF\s*\]/gi;
 
+// The Claude request for one conversation. Also used by scripts/try.js, so a local test sends what the bot sends.
+export function buildRequest(profile, history) {
+  // What Nika typed by hand goes into the notes; the messages are the customer's and the bot's turns.
+  const handwritten = history.filter((m) => m.role === "human").map((m) => m.content);
+  const messages = history.filter((m) => m.role !== "human").map(({ role, content }) => ({ role, content }));
+  while (messages.length && messages[0].role !== "user") messages.shift(); // the customer must speak first
+  return { system: systemPrompt(profile), notes: conversationNotes({ handwritten }), messages };
+}
+
+// Claude's text -> the message to send, and whether to hand the chat over.
+export function parseReply(raw) {
+  const handoff = HANDOFF.test(raw);
+  // Instagram shows Markdown symbols as they are, so drop any the model adds.
+  const text = raw.replace(HANDOFF_ALL, "").replace(/\*\*|__/g, "").replace(/^#+\s*/gm, "").trim();
+  return { text, handoff };
+}
+
 // ai({ system, notes, messages }) writes a reply and returns { text, refused } (see claude.js).
 export function createAssistant({ ai, settings, profile, store, send, alert = async () => {}, log = console }) {
   const state = store.data;
@@ -108,19 +125,7 @@ export function createAssistant({ ai, settings, profile, store, send, alert = as
   }
 
   async function generate(convo) {
-    const firstReply = !convo.messages.some((m) => m.role === "assistant");
-    // What Nika typed by hand goes into the notes; the messages are the customer's and the bot's turns.
-    const handwritten = convo.messages.filter((m) => m.role === "human").map((m) => m.content);
-    const messages = convo.messages.filter((m) => m.role !== "human").map(({ role, content }) => ({ role, content }));
-    while (messages.length && messages[0].role !== "user") messages.shift(); // the customer must speak first
-    return ai({ system: systemPrompt(profile), notes: conversationNotes({ firstReply, handwritten }), messages });
-  }
-
-  function parseReply(raw) {
-    const handoff = HANDOFF.test(raw);
-    // Instagram shows Markdown symbols as they are, so drop any the model adds.
-    const text = raw.replace(HANDOFF_ALL, "").replace(/\*\*|__/g, "").replace(/^#+\s*/gm, "").trim();
-    return { text, handoff };
+    return ai(buildRequest(profile, convo.messages));
   }
 
   // ---- Bookkeeping ----

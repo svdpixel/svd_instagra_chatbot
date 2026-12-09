@@ -1,6 +1,6 @@
 # SVD Pixel Instagram assistant
 
-An AI assistant that answers DMs to SVD Pixel's Instagram 24/7 in Georgian, Russian and English. Claude writes the replies. It explains the offer and hands the chat to you for demos, prices and anything it doesn't know.
+An AI assistant that answers DMs to SVD Pixel's Instagram 24/7 in Georgian, Russian and English. Claude writes the replies. It answers questions about SVD Pixel's services and hands the chat to you for demos, prices and anything it doesn't know.
 
 It uses only Meta's official Instagram API (the "Unified Login" setup that new Meta apps get), so it can only reply to people who wrote first, within 24 hours. It never starts a conversation.
 
@@ -77,9 +77,19 @@ Meta's developer policies also ask messaging apps for a Facebook Page with conta
 - **Take over a chat:** reply in the Instagram app. The bot stays quiet in that chat for 12 hours (`HUMAN_PAUSE_HOURS`).
 - **Outreach:** when you write first to someone by hand, the bot answers their reply, with your message as context. Set `PAUSE_AFTER_OUTREACH=true` if you'd rather answer those yourself.
 - **Stop it everywhere:** set `BOT_ENABLED=false` on Railway.
-- **Change what it says** (price, booking link, facts): edit `src/profile.js` and push to GitHub; Railway redeploys. Until a price is filled in there, it never names one.
+- **How it talks:** as the studio ("we"), in short, plain messages with almost no emoji. It doesn't introduce itself. If someone asks whether they're talking to a bot, it says it's SVD Pixel's AI assistant.
+- **Change what it says** (price, booking link, website, facts, tone): edit `src/profile.js`, try it with `npm run try` (below), then push to GitHub; Railway redeploys. Until a price is filled in there, it never names one.
 - **Limits:** at most 40 replies to one person per day (`MAX_REPLIES_PER_DAY`). Photos and voice messages are left for you.
-- **Model:** `BOT_MODEL` (default `claude-opus-5-5`, which writes the most natural Georgian and Russian) and `BOT_EFFORT` (default `low`, quick replies). Estimate: about 1 cent per reply with Opus 5.5 ($4 / $20 per million input/output tokens). `claude-haiku-5-5` costs about 40 times less ($0.10 / $0.50).
+- **Model:** `BOT_MODEL` (default `claude-opus-5-5`, which writes the most natural Georgian and Russian) and `BOT_EFFORT` (default `low`, quick replies). With Opus 5.5 ($4 / $20 per million input/output tokens), test conversations cost about 2 cents for the first reply in a chat, and about half a cent for each reply that comes within 5 minutes of another, which reuses the cached instructions. `claude-haiku-5-5` costs about 40 times less ($0.10 / $0.50).
+
+## Try changes on your computer
+
+`npm run try` tests the bot's replies with real Claude before you push, without Instagram. It reads `ANTHROPIC_API_KEY` from `.env` (copy `.env.example` to `.env`). Each reply costs between half a cent and 2 cents.
+
+- `npm run try`: chat with the bot in the terminal. `/new` starts a new chat, `/nika <text>` adds a message as if you had typed it by hand, `/quit` exits.
+- `npm run try -- scenarios`: runs 14 test conversations in Georgian, Russian and English (about 8 cents). It flags replies that break the rules in `src/profile.js`: the wrong language, emoji, lists, template phrases, a price, "I'm an AI" without being asked, a gendered Russian verb about itself, and a missing or early hand-over. Read the replies too: the checks can't judge tone.
+
+To add your own test conversations, edit the list at the top of `scripts/try.js`.
 
 ## Telegram alerts (optional)
 
