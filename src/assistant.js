@@ -1,6 +1,9 @@
 // The assistant's brain, separate from the channel. A channel (Instagram now, SendPulse later) reports what
 // happens and passes in send(customer, text).
-// - It waits a few seconds, so several quick messages get one answer.
+// - It waits a few seconds, so several quick messages get one answer. If they write again while a reply is being
+//   written, that reply is dropped and the next one answers everything (after MAX_REDRAFTS drops it sends anyway).
+// - Claude can leave a message unanswered with [SKIP]: an automatic reply (an instant reply or away message), or a
+//   message that only fixes a typo in one it already answered. The chat stays open for their next message.
 // - It stays out of a chat for HUMAN_PAUSE_HOURS when a person replies by hand after the customer wrote, or after
 //   it hands the chat over. A hand-typed first message (outreach) doesn't pause it, unless PAUSE_AFTER_OUTREACH=true:
 //   the customer's reply then gets an answer, with that first message as context.
@@ -14,6 +17,8 @@ const HOUR = 3600e3;
 const DAY = 24 * HOUR;
 const HANDOFF = /\[\s*HANDOFF\s*\]/i;
 const HANDOFF_ALL = /\[\s*HANDOFF\s*\]/gi;
+const SKIP = /\[\s*SKIP\s*\]/i;
+const MAX_REDRAFTS = 3; // replies dropped in a row because the customer kept writing; the next one is sent
 
 // The Claude request for one conversation. Also used by scripts/try.js, so a local test sends what the bot sends.
 export function buildRequest(profile, history) {
@@ -24,12 +29,13 @@ export function buildRequest(profile, history) {
   return { system: systemPrompt(profile), notes: conversationNotes({ handwritten }), messages };
 }
 
-// Claude's text -> the message to send, and whether to hand the chat over.
+// Claude's text -> the message to send, whether to hand the chat over, and whether to leave it unanswered.
 export function parseReply(raw) {
   const handoff = HANDOFF.test(raw);
+  const skip = SKIP.test(raw);
   // Instagram shows Markdown symbols as they are, so drop any the model adds.
-  const text = raw.replace(HANDOFF_ALL, "").replace(/\*\*|__/g, "").replace(/^#+\s*/gm, "").trim();
-  return { text, handoff };
+  const text = skip ? "" : raw.replace(HANDOFF_ALL, "").replace(/\*\*|__/g, "").replace(/^#+\s*/gm, "").trim();
+  return { text, handoff, skip };
 }
 
 // ai({ system, notes, messages }) writes a reply and returns { text, refused } (see claude.js).
@@ -40,6 +46,7 @@ export function createAssistant({ ai, settings, profile, store, send, alert = as
   const conversations = new Map(); // customer id -> { messages: [{ role, content }], lastActive }
   const timers = new Map(), busy = new Set(), rerun = new Set();
   const replyCount = new Map(); // customer id -> { day, n }
+  const redrafts = new Map(); // customer id -> replies dropped in a row because they kept writing
   setInterval(sweep, HOUR).unref?.();
 
   // ---- What the channel reports ----
@@ -91,12 +98,22 @@ export function createAssistant({ ai, settings, profile, store, send, alert = as
 
       const { text: raw, refused } = await generate(convo);
       if (isPaused(customer)) return; // someone stepped in while the reply was being written
+      if (convo.messages.at(-1) !== answering && (redrafts.get(customer) || 0) < MAX_REDRAFTS) {
+        // They wrote again while it was being written: drop it, so that one reply answers everything.
+        redrafts.set(customer, (redrafts.get(customer) || 0) + 1);
+        rerun.add(customer);
+        log.log(`[bot] ${customer}: they wrote again while the reply was being written; one reply will answer all of it`);
+        return;
+      }
+      redrafts.delete(customer);
       if (refused) log.warn(`[bot] ${customer}: Claude declined to answer; handing the chat over`);
-      const { text, handoff } = refused ? { text: "", handoff: true } : parseReply(raw);
+      const { text, handoff, skip } = refused ? { text: "", handoff: true, skip: false } : parseReply(raw);
+      if (skip && !handoff) log.log(`[bot] ${customer}: no reply needed (an automatic reply, or a typo fix)`);
 
       if (text) {
         await send(customer, text);
-        // Right after the message it answers, even if more came in meanwhile (those get their own reply).
+        // Right after the message it answers. Messages that came while it was being sent (or after MAX_REDRAFTS
+        // drops) come after it and get their own reply.
         const at = convo.messages.indexOf(answering);
         convo.messages.splice(at < 0 ? convo.messages.length : at + 1, 0, { role: "assistant", content: text });
         trim(convo);
@@ -174,6 +191,7 @@ export function createAssistant({ ai, settings, profile, store, send, alert = as
     for (const [c, until] of Object.entries(state.paused)) if (until < now) delete state.paused[c];
     for (const [c, at] of Object.entries(state.lastCustomerAt)) if (now - at > 7 * DAY) delete state.lastCustomerAt[c];
     for (const [c, r] of replyCount) if (r.day !== today()) replyCount.delete(c);
+    for (const c of redrafts.keys()) if (!conversations.has(c)) redrafts.delete(c);
     store.save();
   }
 

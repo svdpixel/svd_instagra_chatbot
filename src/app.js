@@ -24,7 +24,8 @@ export function createApp({ config, ai, fetchImpl = globalThis.fetch, log = cons
 
   const app = express();
   app.disable("x-powered-by");
-  app.get("/", (req, res) => res.type("text/plain").send("SVD Pixel Instagram assistant is running."));
+  const home = `SVD Pixel Instagram assistant is running.${config.version ? ` Version ${config.version}.` : ""}`;
+  app.get("/", (req, res) => res.type("text/plain").send(home));
   app.get("/privacy", (req, res) => res.type("html").send(privacyPage({ contactEmail: config.contactEmail })));
   app.use("/webhooks/instagram", instagram.router(assistant));
 

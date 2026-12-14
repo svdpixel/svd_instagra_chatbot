@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createApp } from "../src/app.js";
+import { parseReply } from "../src/assistant.js";
 import { createClaude } from "../src/claude.js";
 import { loadConfig } from "../src/config.js";
 import { splitText } from "../src/instagram.js";
@@ -93,10 +94,12 @@ test("startup finds the Instagram account, switches on DM notifications and chec
   assert.ok(bot.requests.find((r) => r.url.includes("/debug_token")).url.includes(`access_token=${encodeURIComponent(`123|${SECRET}`)}`));
 });
 
-test("the home page and the privacy page respond", async () => {
-  assert.equal((await fetch(`${bot.base}/`)).status, 200);
+test("the home page and the privacy page respond; the home page shows the version Railway deployed", async () => {
+  assert.equal(await (await fetch(`${bot.base}/`)).text(), "SVD Pixel Instagram assistant is running.");
   const page = await (await fetch(`${bot.base}/privacy`)).text();
   for (const part of [/Privacy policy/, /Anthropic \(Claude\)/, /id="delete"/, /hello@example\.com/]) assert.match(page, part);
+  const deployed = await makeBot({ RAILWAY_GIT_COMMIT_SHA: "0123456789abcdef" });
+  assert.equal(await (await fetch(`${deployed.base}/`)).text(), "SVD Pixel Instagram assistant is running. Version 0123456.");
 });
 
 test("webhook verification echoes Meta's challenge and rejects a wrong token", async () => {
@@ -221,18 +224,57 @@ test("photos and other attachments get no reply but count as the customer writin
   assert.ok(bot.paused("C7"));
 });
 
-test("a message arriving while a reply is being written gets its own answer, in order", async () => {
-  bot.reply = (args) => `answer to: ${args.messages.at(-1).content}`;
+test("a message arriving while a reply is being written: that reply is dropped, and one reply answers both", async () => {
+  bot.reply = (args) => `answer to: ${args.messages.map((m) => m.content).join(" + ")}`;
   bot.delay = 200;
-  const before = bot.calls.length;
+  const before = bot.calls.length, sendsBefore = bot.sends().length;
   await bot.dm("C8", "m14", "first");
   await wait(90); // the reply to "first" is being written
   await bot.dm("C8", "m15", "second");
   await wait(700);
   bot.delay = 0;
   assert.equal(bot.calls.length, before + 2);
-  assert.deepEqual(bot.calls.at(-1).messages.map((m) => `${m.role}: ${m.content}`), ["user: first", "assistant: answer to: first", "user: second"]);
-  assert.deepEqual(bot.sends().slice(-2).map((s) => s.body.message.text), ["answer to: first", "answer to: second"]);
+  assert.deepEqual(bot.calls.at(-1).messages.map((m) => `${m.role}: ${m.content}`), ["user: first", "user: second"]);
+  assert.deepEqual(bot.sends().slice(sendsBefore).map((s) => s.body.message.text), ["answer to: first + second"]);
+  assert.ok(bot.logs.some((l) => l.includes("C8: they wrote again while the reply was being written")));
+});
+
+test("someone who keeps writing still gets an answer: after 3 dropped replies the next one is sent", async () => {
+  let n = 0;
+  bot.reply = async () => {
+    n++;
+    if (n <= 4) await bot.dm("C16", `k-${n + 1}`, `part ${n + 1}`); // they write again while each reply is being written
+    return { text: `reply ${n}`, refused: false };
+  };
+  const sendsBefore = bot.sends().length;
+  await bot.dm("C16", "k-1", "part 1");
+  await wait(800);
+  assert.equal(n, 5);
+  assert.equal(bot.logs.filter((l) => l.includes("C16: they wrote again")).length, 3);
+  assert.deepEqual(bot.sends().slice(sendsBefore).map((s) => s.body.message.text), ["reply 4", "reply 5"]);
+});
+
+test("[SKIP] (an automatic reply): nothing is sent or handed over, and their next message gets an answer", async () => {
+  await bot.echo("C17", "human-5", "Hi! Want me to show you an example of a portfolio site?");
+  bot.reply = "[SKIP]";
+  const sendsBefore = bot.sends().length, tgBefore = bot.telegrams().length;
+  await bot.dm("C17", "s-1", "Thanks for contacting us! We've received your message.");
+  await settle();
+  assert.equal(bot.sends().length, sendsBefore);
+  assert.equal(bot.telegrams().length, tgBefore);
+  assert.ok(!bot.paused("C17"));
+  assert.ok(bot.logs.some((l) => l.includes("C17: no reply needed")));
+  bot.reply = "Sure, give us a little time to put it together, and we'll send it here.";
+  await bot.dm("C17", "s-2", "yes show me");
+  await settle();
+  assert.deepEqual(bot.calls.at(-1).messages.map((m) => m.content), ["Thanks for contacting us! We've received your message.", "yes show me"]);
+  assert.deepEqual(bot.sends().slice(sendsBefore).map((s) => s.body.message.text), ["Sure, give us a little time to put it together, and we'll send it here."]);
+});
+
+test("parseReply: [SKIP] means no message; [HANDOFF] and Markdown are taken out of the text", () => {
+  assert.deepEqual(parseReply("[SKIP]"), { text: "", handoff: false, skip: true });
+  assert.deepEqual(parseReply(" [ skip ] "), { text: "", handoff: false, skip: true });
+  assert.deepEqual(parseReply("**Sure**, we'll send it here. [HANDOFF]"), { text: "Sure, we'll send it here.", handoff: true, skip: false });
 });
 
 test("an API error sends a Telegram alert and nothing to Instagram", async () => {
@@ -374,6 +416,8 @@ test("instructions: no price, booking link or website until Nika sets them; it s
   assert.match(plain, /ask for their business name \(or Instagram\) and a good time/);
   assert.match(plain, /Contact: email hi@example\.com\./);
   assert.match(plain, /Bring up that you're an AI only when they ask/);
+  assert.match(plain, /an automatic reply from their account[\s\S]*fixes a typo/, "the [SKIP] rule is missing");
+  assert.match(plain, /write only the tag \[SKIP\]/);
   assert.doesNotMatch(plain, /Contact: website/);
   const filled = systemPrompt({ price: "From $20 a month.", bookingLink: "https://cal.example/demo", website: "svdpixel.com", email: "" });
   assert.match(filled, /Price: From \$20 a month\. For anything beyond that/);

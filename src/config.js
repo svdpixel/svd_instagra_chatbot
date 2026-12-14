@@ -33,5 +33,7 @@ export function loadConfig(env = process.env) {
     dataDir: env.DATA_DIR || "",
     telegram: { token: env.TELEGRAM_BOT_TOKEN || "", chatId: env.TELEGRAM_CHAT_ID || "" },
     contactEmail: env.CONTACT_EMAIL || "",
+    // The commit Railway deployed (Railway sets RAILWAY_GIT_COMMIT_SHA), shown on the home page.
+    version: (env.RAILWAY_GIT_COMMIT_SHA || "").slice(0, 7),
   };
 }

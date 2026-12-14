@@ -4,7 +4,7 @@ An AI assistant (Claude) that answers DMs to SVD Pixel's own Instagram account. 
 
 ## Layout
 
-- `src/assistant.js`: the brain, independent of the channel (history, waiting for quick messages, hand-over, pauses, daily cap, alerts)
+- `src/assistant.js`: the brain, independent of the channel (history, waiting for quick messages, messages it leaves unanswered with [SKIP], hand-over, pauses, daily cap, alerts)
 - `src/instagram.js`: Meta's Instagram API with Unified Login (graph.facebook.com): webhook, signature check, echoes, sending, account discovery
 - `src/claude.js`: the Claude request (Anthropic SDK)
 - `src/profile.js`: what the assistant knows about SVD Pixel and how it talks

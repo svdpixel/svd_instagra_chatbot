@@ -34,7 +34,7 @@ Below, **YOUR-DOMAIN** means the address Railway gives the bot in step 1.
    - `IG_VERIFY_TOKEN`: any long random string you make up
    - `CONTACT_EMAIL`: the email to show on the privacy page (optional)
 5. Attach a **Volume** to the service, mounted at `/data`, and add the variable `DATA_DIR=/data`. It keeps paused chats through restarts.
-6. Open `https://YOUR-DOMAIN/`. You should see "SVD Pixel Instagram assistant is running."
+6. Open `https://YOUR-DOMAIN/`. You should see "SVD Pixel Instagram assistant is running.", followed by the version Railway deployed (the start of the commit id).
 
 ## 2. Instagram settings
 
@@ -76,10 +76,12 @@ Meta's developer policies also ask messaging apps for a Facebook Page with conta
 
 - **Take over a chat:** reply in the Instagram app. The bot stays quiet in that chat for 12 hours (`HUMAN_PAUSE_HOURS`).
 - **Outreach:** when you write first to someone by hand, the bot answers their reply, with your message as context. Set `PAUSE_AFTER_OUTREACH=true` if you'd rather answer those yourself.
+- **Automatic replies:** it doesn't answer automatic replies or away messages (many accounts send one right after your first message), or a message that only fixes a typo in one it already answered. Their next real message gets an answer as usual.
+- **Quick messages:** several messages sent close together get one answer, also when one arrives while the bot is writing its reply.
 - **Stop it everywhere:** set `BOT_ENABLED=false` on Railway.
 - **How it talks:** as the studio ("we"), in short, plain messages with almost no emoji. It doesn't introduce itself, and it names you only to people who already know your name. If someone asks whether they're talking to a bot, it says it's SVD Pixel's AI assistant.
 - **Example site:** when someone asks to see the demo site, it asks for a little time to put it together, says we'll send it here, and hands the chat over to you.
-- **Change what it says** (price, booking link, website, facts, tone): edit `src/profile.js`, try it with `npm run try` (below), then push to GitHub; Railway redeploys. Until a price is filled in there, it never names one.
+- **Change what it says** (price, booking link, website, facts, tone): edit `src/profile.js`, try it with `npm run try` (below), then push to GitHub; Railway redeploys, and the home page then shows the new version. Until a price is filled in there, it never names one.
 - **Limits:** at most 40 replies to one person per day (`MAX_REPLIES_PER_DAY`). Photos and voice messages are left for you.
 - **Model:** `BOT_MODEL` (default `claude-opus-5-5`, which writes the most natural Georgian and Russian) and `BOT_EFFORT` (default `low`, quick replies). With Opus 5.5 ($4 / $20 per million input/output tokens), test conversations cost about 2 cents for the first reply in a chat, and about half a cent for each reply that comes within 5 minutes of another, which reuses the cached instructions. `claude-haiku-5-5` costs about 40 times less ($0.10 / $0.50).
 
@@ -88,7 +90,7 @@ Meta's developer policies also ask messaging apps for a Facebook Page with conta
 `npm run try` tests the bot's replies with real Claude before you push, without Instagram. It reads `ANTHROPIC_API_KEY` from `.env` (copy `.env.example` to `.env`). Each reply costs between half a cent and 2 cents.
 
 - `npm run try`: chat with the bot in the terminal. `/new` starts a new chat, `/nika <text>` adds a message as if you had typed it by hand, `/quit` exits.
-- `npm run try -- scenarios`: runs 14 test conversations in Georgian, Russian and English (about 8 cents). It flags replies that break the rules in `src/profile.js`: the wrong language, emoji, lists, template phrases, a price, "I'm an AI" without being asked, a gendered Russian verb about itself, and a missing or early hand-over. Read the replies too: the checks can't judge tone.
+- `npm run try -- scenarios`: runs 24 test conversations in Georgian, Russian and English (about 12 cents). It flags replies that break the rules in `src/profile.js`: the wrong language, emoji, lists, template phrases, a price, "I'm an AI" without being asked, a gendered Russian verb about itself, a missing or early hand-over, and an automatic reply that gets an answer or a real message that doesn't. Read the replies too: the checks can't judge tone.
 
 To add your own test conversations, edit the list at the top of `scripts/try.js`.
 

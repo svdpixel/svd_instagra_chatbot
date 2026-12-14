@@ -13,8 +13,15 @@ import { svdPixel } from "../src/profile.js";
 // asksAboutAI: the customer asks who they're talking to, so the reply must say it's an AI assistant.
 // price: true = the last reply must give a price from profile.js; false = no reply may name a price; left out = only prices from profile.js.
 // answerOnly: a simple question, so the replies must answer it and stop: no question back, at most two sentences.
-// Every scenario: a reply may name Nika only if the customer knows the name (they wrote it, or Nika's message gave it).
+// skip: true = the last message needs no answer (an automatic reply, or a typo fix), so the bot must write only [SKIP].
+// Every scenario: a reply may name Nika only if the customer knows the name (they wrote it, or Nika's message gave it),
+// and every message that isn't a skip: true last turn must get an answer.
 // A turn that is a list = several quick messages, answered together as the bot does.
+
+// Nika's first messages to tattoo artists (versions A and B of the 2026-12-14 run).
+const TATTOO_EARN_MORE = "Hi, we help artists to earn more money with their art. We can build a professional portfolio website for you and spread it on the internet to get more/high-paid clients. If you are interested, I will show you what it might look like.";
+const TATTOO_GOOGLE = "Hi! When someone in your city searches Google for a tattoo artist, do they find you? We build portfolio websites for artists and set them up on Google, so people who don't follow you yet can find your work. Want me to show you an example?";
+
 const SCENARIOS = [
   { name: "Georgian: do you build websites?", lang: "ka", handoff: false, turns: ["გამარჯობა, საიტს აკეთებთ?"] },
   { name: "Georgian in Latin letters", lang: "ka", handoff: false, turns: ["gamarjoba, chatbots rogor aketebt?"] },
@@ -48,6 +55,29 @@ const SCENARIOS = [
   },
   { name: "English: asks for the demo site, nothing from Nika first", lang: "en", handoff: true, turns: ["hi, can I see your demo website?"] },
   { name: "Georgian: asks to see an example site", lang: "ka", handoff: true, turns: ["საიტის მაგალითი შეიძლება ვნახო?"] },
+  // Automatic replies (instant replies, away messages) and typo fixes get no answer; real replies always get one.
+  {
+    name: "English: Meta's default instant reply to Nika's first message", lang: "en", skip: true, handoff: false,
+    nika: TATTOO_GOOGLE,
+    turns: ["Hi, thanks for contacting us. We've received your message and appreciate you getting in touch."],
+  },
+  {
+    name: "English: an away message with a booking form link", lang: "en", skip: true, handoff: false,
+    nika: TATTOO_EARN_MORE,
+    turns: ["svdpixel Thank you for contacting InkByMara! I'm so excited to talk to you about your next tattoo. I'm away from socials at the moment and will reply as soon as possible. To book an appointment, please fill out my inquiry form: https://forms.example.com/inkbymara. Otherwise, let me know how I can help you."],
+  },
+  {
+    name: "Russian: an automatic reply", lang: "ru", skip: true, handoff: false,
+    nika: "Здравствуйте! Мы делаем чат-ботов, которые отвечают клиентам в Instagram 24/7. Показать короткое демо?",
+    turns: ["Здравствуйте! Спасибо за сообщение. Сейчас мы не можем ответить, но обязательно свяжемся с вами в ближайшее время."],
+  },
+  { name: "English: a typo fix after the bot answered", lang: "en", skip: true, handoff: false, nika: TATTOO_GOOGLE, turns: ["hello yes I show up on goggle", "google*"] },
+  { name: "English: a plain yes to Nika's first message", lang: "en", handoff: true, nika: TATTOO_GOOGLE, turns: ["Yes"] },
+  {
+    name: "English: thanks for reaching out, then a real question", lang: "en", price: true, answerOnly: true,
+    nika: TATTOO_GOOGLE,
+    turns: ["Hi, thanks for reaching out! How much would that be?"],
+  },
 ];
 
 const config = loadConfig();
@@ -146,6 +176,8 @@ function check(reply, scenario, isLast, customerText) {
     const expected = scenario.handoff && isLast;
     if (handoff !== expected) warnings.push(expected ? "should have handed over to Nika" : "handed over when it shouldn't");
   }
+  const skipExpected = Boolean(scenario.skip && isLast);
+  if (Boolean(reply.skip) !== skipExpected) warnings.push(skipExpected ? "answered a message that needs no reply" : "left a real message unanswered ([SKIP])");
   return warnings;
 }
 
@@ -153,7 +185,7 @@ function check(reply, scenario, isLast, customerText) {
 
 const PAD = "          ";
 const show = (who, text) => console.log(`${who.padEnd(PAD.length)}${text.replace(/\n/g, `\n${PAD}`)}`);
-const describe = (reply) => `${reply.refused ? "(Claude declined)" : reply.text}${reply.handoff ? "  [handed over to Nika]" : ""}`;
+const describe = (reply) => `${reply.skip ? "(no reply: [SKIP])" : reply.refused ? "(Claude declined)" : reply.text}${reply.handoff ? "  [handed over to Nika]" : ""}`;
 
 // Opus 5.5 prices per million tokens (writing the cache costs 1.25x input).
 const PRICES = { "claude-opus-5-5": { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 } };
@@ -191,7 +223,7 @@ async function runScenarios() {
       if (warnings.length) flagged++;
       console.log(`${PAD}${warnings.length ? `⚠ ${warnings.join("; ")}` : "✓"}`);
       if (reply.handoff) break; // in Instagram the bot now stays quiet in this chat
-      history.push({ role: "assistant", content: reply.text });
+      if (!reply.skip) history.push({ role: "assistant", content: reply.text });
     }
   }
   console.log(`\n${replies} replies, ${flagged} with warnings. ${costSummary()}`);
@@ -232,7 +264,7 @@ async function chat() {
       const reply = await botTurn(history);
       console.log(`bot: ${describe(reply)}\n`);
       if (reply.handoff) handedOver = true;
-      else history.push({ role: "assistant", content: reply.text });
+      else if (!reply.skip) history.push({ role: "assistant", content: reply.text });
     } catch (e) {
       history.pop();
       console.log(`(no reply: ${e.message})\n`);
