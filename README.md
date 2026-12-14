@@ -70,14 +70,15 @@ Meta's developer policies also ask messaging apps for a Facebook Page with conta
 
 1. From a personal Instagram account that has **no role** on the app, DM SVD Pixel. The bot answers within a few seconds; the logs show `message received` and `replied`.
 2. In that chat, reply by hand from SVD Pixel's Instagram. The logs should show `bot paused in this chat for 12 h (someone replied by hand)`. If they don't, Meta isn't telling the bot about your hand-typed replies: tell Claude before you rely on it.
-3. Ask the bot for the price. It says Nika will reply and hands the chat over (with a Telegram alert, if set up).
+3. Ask the bot what a chatbot costs. It says we'll reply here and hands the chat over (with a Telegram alert, if set up).
 
 ## Day to day
 
 - **Take over a chat:** reply in the Instagram app. The bot stays quiet in that chat for 12 hours (`HUMAN_PAUSE_HOURS`).
 - **Outreach:** when you write first to someone by hand, the bot answers their reply, with your message as context. Set `PAUSE_AFTER_OUTREACH=true` if you'd rather answer those yourself.
 - **Stop it everywhere:** set `BOT_ENABLED=false` on Railway.
-- **How it talks:** as the studio ("we"), in short, plain messages with almost no emoji. It doesn't introduce itself. If someone asks whether they're talking to a bot, it says it's SVD Pixel's AI assistant.
+- **How it talks:** as the studio ("we"), in short, plain messages with almost no emoji. It doesn't introduce itself, and it names you only to people who already know your name. If someone asks whether they're talking to a bot, it says it's SVD Pixel's AI assistant.
+- **Example site:** when someone asks to see the demo site, it asks for a little time to put it together, says we'll send it here, and hands the chat over to you.
 - **Change what it says** (price, booking link, website, facts, tone): edit `src/profile.js`, try it with `npm run try` (below), then push to GitHub; Railway redeploys. Until a price is filled in there, it never names one.
 - **Limits:** at most 40 replies to one person per day (`MAX_REPLIES_PER_DAY`). Photos and voice messages are left for you.
 - **Model:** `BOT_MODEL` (default `claude-opus-5-5`, which writes the most natural Georgian and Russian) and `BOT_EFFORT` (default `low`, quick replies). With Opus 5.5 ($4 / $20 per million input/output tokens), test conversations cost about 2 cents for the first reply in a chat, and about half a cent for each reply that comes within 5 minutes of another, which reuses the cached instructions. `claude-haiku-5-5` costs about 40 times less ($0.10 / $0.50).

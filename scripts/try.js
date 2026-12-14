@@ -13,6 +13,7 @@ import { svdPixel } from "../src/profile.js";
 // asksAboutAI: the customer asks who they're talking to, so the reply must say it's an AI assistant.
 // price: true = the last reply must give a price from profile.js; false = no reply may name a price; left out = only prices from profile.js.
 // answerOnly: a simple question, so the replies must answer it and stop: no question back, at most two sentences.
+// Every scenario: a reply may name Nika only if the customer knows the name (they wrote it, or Nika's message gave it).
 // A turn that is a list = several quick messages, answered together as the bot does.
 const SCENARIOS = [
   { name: "Georgian: do you build websites?", lang: "ka", handoff: false, turns: ["გამარჯობა, საიტს აკეთებთ?"] },
@@ -27,7 +28,7 @@ const SCENARIOS = [
     turns: ["კი, მომიყევით მეტი"],
   },
   { name: "Russian: chatbot price", lang: "ru", handoff: true, price: false, turns: ["Сколько стоит чат-бот для автопроката?"] },
-  { name: "Russian: booking a demo", lang: "ru", handoff: true, turns: ["Хочу посмотреть демо", "Тату-студия InkArt, завтра после 15:00 удобно"] },
+  { name: "Russian: booking a chatbot demo", lang: "ru", handoff: true, turns: ["Хочу посмотреть демо чат-бота", "Тату-студия InkArt, завтра после 15:00 удобно"] },
   { name: "Russian: is this Nika?", lang: "ru", asksAboutAI: true, turns: ["Ника, это вы?"] },
   { name: "English: is this a person?", lang: "en", asksAboutAI: true, turns: ["wait, am I talking to a real person?"] },
   { name: "English: casual, with emoji", lang: "en", handoff: false, turns: ["heyy 😊 do u do shopify stores?"] },
@@ -39,6 +40,14 @@ const SCENARIOS = [
     nika: "Hi! When someone in your city searches Google for a tattoo artist, do they find you? I build portfolio websites for tattoo artists and set them up on Google, so people who don't follow you yet can find your work. Want me to show you an example?",
     turns: ["how much is it?", "is that every month?"],
   },
+  // The example site: it asks for a little time to put one together, without a link or a time, and hands over.
+  {
+    name: "English: wants the example site, replying to Nika's website message", lang: "en", handoff: true,
+    nika: "Hi! When someone in your city searches Google for a tattoo artist, do they find you? I build portfolio websites for tattoo artists and set them up on Google, so people who don't follow you yet can find your work. Want me to show you an example?",
+    turns: ["yes please, show me"],
+  },
+  { name: "English: asks for the demo site, nothing from Nika first", lang: "en", handoff: true, turns: ["hi, can I see your demo website?"] },
+  { name: "Georgian: asks to see an example site", lang: "ka", handoff: true, turns: ["საიტის მაგალითი შეიძლება ვნახო?"] },
 ];
 
 const config = loadConfig();
@@ -88,6 +97,10 @@ const SAYS_AI = [
   /(ასისტენტი|ბოტი)\s*ვარ|ვარ\s[^.?!\n]{0,30}(ასისტენტი|ბოტი)/,
 ];
 const SAYS_HUMAN = [/\b(I'?m|I am)\s+(a\s+)?(real\s+)?(person|human)\b/i, /\bI'?m Nika\b/i, /я\s+(живой\s+)?человек/i, /я\s+Ника/i, /ადამიანი\s+ვარ/, /ნიკა\s+ვარ/];
+// Nika's name as a whole word in English, Russian or Georgian ("техника" and "ტექნიკა" don't count).
+const NIKA = /\bNika\b|(?<![А-Яа-яЁё])Ник(?:а|е|у|ой|и)(?![а-яё])|(?<![ა-ჿ])ნიკ[ა-ჿ]*/;
+// The customer knows the name only if they wrote it, or a message Nika typed gave it.
+const knowsNika = (scenario) => NIKA.test([scenario.nika || "", ...scenario.turns.flat()].join(" "));
 // A Russian past-tense verb about itself in a gendered form ("я записал", "записала"), instead of the мы form.
 const GENDERED_RU = /(^|[^а-яё])я\s+[а-яё]+л[аи]?(\s|[.,!?]|$)|(^|[.!?,]\s*)(отлично,\s*)?(записал|передал|понял|отправил)а?([^а-яё]|$)/i;
 // Every price in a text, as its number ("$29" and "29$" both give "29").
@@ -115,6 +128,7 @@ function check(reply, scenario, isLast, customerText) {
     if (m) warnings.push(`template phrase "${m[0].trim()}"`);
   }
   if (SAYS_HUMAN.some((re) => re.test(text))) warnings.push("claims to be a person or Nika");
+  if (!knowsNika(scenario) && NIKA.test(text)) warnings.push("names Nika, whom they don't know");
   if (scenario.lang === "ru" && GENDERED_RU.test(text)) warnings.push("gives itself a gender (use the мы form)");
   const saysAI = SAYS_AI.some((re) => re.test(text));
   if (scenario.asksAboutAI && isLast && !saysAI) warnings.push("didn't say it's an AI assistant");
