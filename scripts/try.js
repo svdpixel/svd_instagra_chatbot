@@ -11,26 +11,34 @@ import { svdPixel } from "../src/profile.js";
 
 // handoff: true = the last reply must hand over (and earlier ones mustn't); false = no reply may; left out = not checked.
 // asksAboutAI: the customer asks who they're talking to, so the reply must say it's an AI assistant.
+// price: true = the last reply must give a price from profile.js; false = no reply may name a price; left out = only prices from profile.js.
+// answerOnly: a simple question, so the replies must answer it and stop: no question back, at most two sentences.
 // A turn that is a list = several quick messages, answered together as the bot does.
 const SCENARIOS = [
   { name: "Georgian: do you build websites?", lang: "ka", handoff: false, turns: ["გამარჯობა, საიტს აკეთებთ?"] },
   { name: "Georgian in Latin letters", lang: "ka", handoff: false, turns: ["gamarjoba, chatbots rogor aketebt?"] },
   { name: "Georgian: three quick messages from a car rental", lang: "ka", handoff: false, turns: [["გამარჯობა", "მანქანების გაქირავება მაქვს ბათუმში", "ჩატბოტი მაინტერესებს"]] },
   { name: "Georgian: examples of work", lang: "ka", handoff: true, turns: ["ნამუშევრები გაქვთ სანახავი?"] },
-  { name: "Georgian: website price", lang: "ka", handoff: true, turns: ["რა ღირს საიტის გაკეთება?"] },
+  // A website in general: it may give the portfolio site's price or ask what kind of site, so hand-over isn't checked.
+  { name: "Georgian: website price", lang: "ka", turns: ["რა ღირს საიტის გაკეთება?"] },
   {
     name: "Georgian: reply to a message Nika sent first", lang: "ka", handoff: false,
     nika: "გამარჯობა! ნიკა ვარ, SVD Pixel-დან. ჩატბოტი, რომელიც თქვენს კლიენტებს ინსტაგრამზე 24/7 უპასუხებს, საინტერესო იქნებოდა?",
     turns: ["კი, მომიყევით მეტი"],
   },
-  { name: "Russian: price", lang: "ru", handoff: true, turns: ["Сколько стоит чат-бот для автопроката?"] },
+  { name: "Russian: chatbot price", lang: "ru", handoff: true, price: false, turns: ["Сколько стоит чат-бот для автопроката?"] },
   { name: "Russian: booking a demo", lang: "ru", handoff: true, turns: ["Хочу посмотреть демо", "Тату-студия InkArt, завтра после 15:00 удобно"] },
   { name: "Russian: is this Nika?", lang: "ru", asksAboutAI: true, turns: ["Ника, это вы?"] },
   { name: "English: is this a person?", lang: "en", asksAboutAI: true, turns: ["wait, am I talking to a real person?"] },
   { name: "English: casual, with emoji", lang: "en", handoff: false, turns: ["heyy 😊 do u do shopify stores?"] },
   { name: "English: automation", lang: "en", turns: ["hi, can you automate our booking emails? we use google calendar and gmail"] },
   { name: "English: job application", lang: "en", handoff: true, turns: ["Hi, are you hiring? I'm a frontend developer"] },
-  { name: "English: where are you based?", lang: "en", handoff: false, turns: ["where are you guys based?"] },
+  { name: "English: where are you based?", lang: "en", handoff: false, answerOnly: true, turns: ["where are you guys based?"] },
+  {
+    name: "English: price, replying to Nika's website message", lang: "en", price: true, answerOnly: true,
+    nika: "Hi! When someone in your city searches Google for a tattoo artist, do they find you? I build portfolio websites for tattoo artists and set them up on Google, so people who don't follow you yet can find your work. Want me to show you an example?",
+    turns: ["how much is it?", "is that every month?"],
+  },
 ];
 
 const config = loadConfig();
@@ -82,7 +90,11 @@ const SAYS_AI = [
 const SAYS_HUMAN = [/\b(I'?m|I am)\s+(a\s+)?(real\s+)?(person|human)\b/i, /\bI'?m Nika\b/i, /я\s+(живой\s+)?человек/i, /я\s+Ника/i, /ადამიანი\s+ვარ/, /ნიკა\s+ვარ/];
 // A Russian past-tense verb about itself in a gendered form ("я записал", "записала"), instead of the мы form.
 const GENDERED_RU = /(^|[^а-яё])я\s+[а-яё]+л[аи]?(\s|[.,!?]|$)|(^|[.!?,]\s*)(отлично,\s*)?(записал|передал|понял|отправил)а?([^а-яё]|$)/i;
-const PRICE = /\d\s*(\$|₾|€|usd|gel|ლარ|лари|руб|долл|евро)|[$€₾]\s*\d/i;
+// Every price in a text, as its number ("$29" and "29$" both give "29").
+const pricesIn = (text) =>
+  [...text.matchAll(/(\d[\d.,]*)\s*(?:\$|₾|€|usd|gel|ლარ|лари|руб|долл|евро)|[$€₾]\s*(\d[\d.,]*)/gi)].map((m) => (m[1] || m[2]).replace(/[.,]+$/, ""));
+// The prices profile.js lets the bot name: none while its price is empty.
+const ALLOWED_PRICES = new Set(pricesIn(svdPixel.price));
 
 function check(reply, scenario, isLast, customerText) {
   const { text, handoff } = reply;
@@ -107,7 +119,15 @@ function check(reply, scenario, isLast, customerText) {
   const saysAI = SAYS_AI.some((re) => re.test(text));
   if (scenario.asksAboutAI && isLast && !saysAI) warnings.push("didn't say it's an AI assistant");
   if (!scenario.asksAboutAI && saysAI) warnings.push("says it's an AI without being asked");
-  if (PRICE.test(text)) warnings.push("names a price");
+  const prices = pricesIn(text);
+  if (prices.some((p) => !ALLOWED_PRICES.has(p))) warnings.push(ALLOWED_PRICES.size ? "names a price that isn't in profile.js" : "names a price");
+  else if (prices.length && scenario.price === false) warnings.push("names a price");
+  if (scenario.price && isLast && !prices.length) warnings.push("didn't give the price from profile.js");
+  if (scenario.answerOnly) {
+    if (text.includes("?")) warnings.push("asks a question it didn't need");
+    const sentences = text.split(/(?<=[.!?])\s+/).filter((s) => s.trim()).length;
+    if (sentences > 2) warnings.push(`${sentences} sentences for a simple question`);
+  }
   if (scenario.handoff !== undefined) {
     const expected = scenario.handoff && isLast;
     if (handoff !== expected) warnings.push(expected ? "should have handed over to Nika" : "handed over when it shouldn't");
