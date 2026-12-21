@@ -10,6 +10,7 @@
 
 import express from "express";
 import crypto from "node:crypto";
+import { messageRef, record } from "./events.js";
 
 const MAX_TEXT_BYTES = 1000;
 const ECHO_WINDOW_MS = 5 * 60e3;
@@ -167,16 +168,18 @@ export function createInstagram({ meta, fetchImpl = globalThis.fetch, log = cons
 
     if (msg.is_echo) {
       const customer = String(event.recipient?.id || "");
-      if (customer && !isBotEcho(customer, msg)) assistant.humanMessage(customer, msg.text || "");
+      if (!customer) return;
+      if (isBotEcho(customer, msg)) record(log, customer, "bot_echo", messageRef(msg.mid), "already_sent");
+      else assistant.humanMessage(customer, msg.text || "", messageRef(msg.mid));
       return;
     }
 
     const customer = String(event.sender?.id || "");
     if (!customer || customer === account || msg.is_deleted || msg.is_unsupported) return;
     const text = (msg.text || "").trim();
-    if (!text) return assistant.customerActivity(customer);
+    if (!text) return assistant.customerActivity(customer, messageRef(msg.mid));
     log.log(`[instagram] ${customer}: message received`);
-    assistant.customerMessage(customer, text);
+    assistant.customerMessage(customer, text, messageRef(msg.mid));
   }
 
   function isBotEcho(customer, msg) {
@@ -191,13 +194,18 @@ export function createInstagram({ meta, fetchImpl = globalThis.fetch, log = cons
 
   async function sendText(customer, text) {
     if (!accountId) throw new Error("the Instagram account isn't known yet (see the startup log)");
+    const sentRefs = [];
     for (const part of splitText(text)) {
       // Remember it before sending: the echo can arrive before the send call returns.
       const recent = (botTexts.get(customer) || []).filter((t) => Date.now() - t.at < ECHO_WINDOW_MS);
       botTexts.set(customer, [...recent, { text: part, at: Date.now() }]);
       const data = await graph("POST", `/${accountId}/messages`, { recipient: { id: customer }, message: { text: part } });
-      if (data.message_id) remember(botMids, data.message_id);
+      if (data.message_id) {
+        remember(botMids, data.message_id);
+        sentRefs.push(messageRef(data.message_id));
+      }
     }
+    return sentRefs;
   }
 
   // "@username" for alerts, so the chat is easy to find in Instagram.

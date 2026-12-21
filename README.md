@@ -76,7 +76,7 @@ Meta's developer policies also ask messaging apps for a Facebook Page with conta
 
 - **Take over a chat:** reply in the Instagram app. The bot stays quiet in that chat for 12 hours (`HUMAN_PAUSE_HOURS`).
 - **Outreach:** when you write first to someone by hand, the bot answers their reply, with your message as context. Set `PAUSE_AFTER_OUTREACH=true` if you'd rather answer those yourself.
-- **Automatic replies:** it doesn't answer automatic replies or away messages (many accounts send one right after your first message), or a message that only fixes a typo in one it already answered. Their next real message gets an answer as usual.
+- **Automatic replies.** Rules in `src/automatic.js` catch common receipts and away notices before sending anything to Claude. They also run in the local leads sync. The model can still skip unusual away notices and typo corrections. New messages are checked independently, so a real reply after a receipt gets through.
 - **Quick messages:** several messages sent close together get one answer, also when one arrives while the bot is writing its reply.
 - **Stop it everywhere:** set `BOT_ENABLED=false` on Railway.
 - **How it talks:** as the studio ("we"), in short, plain messages with almost no emoji. It doesn't introduce itself, and it names you only to people who already know your name. If someone asks whether they're talking to a bot, it says it's SVD Pixel's AI assistant.
@@ -84,6 +84,12 @@ Meta's developer policies also ask messaging apps for a Facebook Page with conta
 - **Change what it says** (price, booking link, website, facts, tone): edit `src/profile.js`, try it with `npm run try` (below), then push to GitHub; Railway redeploys, and the home page then shows the new version. Until a price is filled in there, it never names one.
 - **Limits:** at most 40 replies to one person per day (`MAX_REPLIES_PER_DAY`). Photos and voice messages are left for you.
 - **Model:** `BOT_MODEL` (default `claude-opus-5-5`, which writes the most natural Georgian and Russian) and `BOT_EFFORT` (default `low`, quick replies). With Opus 5.5 ($4 / $20 per million input/output tokens), test conversations cost about 2 cents for the first reply in a chat, and about half a cent for each reply that comes within 5 minutes of another, which reuses the cached instructions. `claude-haiku-5-5` costs about 40 times less ($0.10 / $0.50).
+
+## Reviewing a conversation
+
+Filter Railway logs by customer ID. Each JSON event includes a UTC time, action, reason and a short message reference. Follow the same reference from an inbound message to a reply, skip, redraft or handoff. A reply lists the references of its sent messages so you can match them to Instagram echoes. A manual outbound event means the bot did not recognize the message as one of its own. The bot keeps that matching history in memory, so a restart can affect attribution.
+
+The event log contains no message bodies. To read the original messages use the Instagram inbox. A receipt marked `receipt_en` was skipped before the model ran. A `model_skip` means the model chose silence. Neither consumes a reply from the customer's daily limit.
 
 ## Try changes on your computer
 

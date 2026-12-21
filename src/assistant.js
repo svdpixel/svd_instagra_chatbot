@@ -11,6 +11,8 @@
 // Conversation history is kept in memory for 3 days; paused chats and "last wrote" times go to the store.
 
 import { systemPrompt, conversationNotes } from "./profile.js";
+import { automaticReason } from "./automatic.js";
+import { record } from "./events.js";
 
 const MAX_HISTORY = 20; // messages kept per conversation
 const HOUR = 3600e3;
@@ -51,21 +53,34 @@ export function createAssistant({ ai, settings, profile, store, send, alert = as
 
   // ---- What the channel reports ----
 
-  function customerMessage(customer, text) {
+  function customerMessage(customer, text, ref) {
+    const reason = automaticReason(text);
+    if (reason) {
+      // Do not pause the chat, reset a real customer's timer, or put boilerplate into model history.
+      record(log, customer, "skip", ref, reason);
+      return;
+    }
+    record(log, customer, "inbound", ref, "text");
     noteCustomer(customer);
     const convo = conversation(customer);
-    convo.messages.push({ role: "user", content: text.slice(0, 2000) });
+    const previous = convo.messages.at(-1);
+    if (timers.has(customer) && previous?.role === "user") {
+      record(log, customer, "merged", previous.ref, "quick_messages", { nextRef: ref });
+    }
+    convo.messages.push({ role: "user", content: text.slice(0, 2000), ref });
     trim(convo);
     schedule(customer);
   }
 
   // A photo, voice message, sticker…: left for a person, but it still counts as the customer writing.
-  function customerActivity(customer) {
+  function customerActivity(customer, ref) {
+    record(log, customer, "skip", ref, "non_text");
     noteCustomer(customer);
   }
 
   // Someone at SVD Pixel wrote to the customer by hand.
-  function humanMessage(customer, text) {
+  function humanMessage(customer, text, ref) {
+    record(log, customer, "manual_outbound", ref, wroteRecently(customer) ? "takeover" : "outreach");
     const convo = conversation(customer);
     convo.messages.push({ role: "human", content: text || "(sent an attachment)" });
     trim(convo);
@@ -90,28 +105,34 @@ export function createAssistant({ ai, settings, profile, store, send, alert = as
       return;
     }
     busy.add(customer);
+    let ref;
     try {
       const convo = conversation(customer);
       const answering = convo.messages.at(-1);
       if (answering?.role !== "user") return; // nothing new to answer
-      if (!settings.enabled || isPaused(customer) || !underDailyCap(customer)) return;
+      ref = answering.ref;
+      const blocked = !settings.enabled ? "disabled" : isPaused(customer) ? "paused" : !underDailyCap(customer) ? "daily_cap" : null;
+      if (blocked) return record(log, customer, "skip", ref, blocked);
 
       const { text: raw, refused } = await generate(convo);
-      if (isPaused(customer)) return; // someone stepped in while the reply was being written
+      if (isPaused(customer)) return record(log, customer, "skip", ref, "manual_takeover");
       if (convo.messages.at(-1) !== answering && (redrafts.get(customer) || 0) < MAX_REDRAFTS) {
         // They wrote again while it was being written: drop it, so that one reply answers everything.
         redrafts.set(customer, (redrafts.get(customer) || 0) + 1);
         rerun.add(customer);
+        record(log, customer, "redraft", ref, "new_message");
         log.log(`[bot] ${customer}: they wrote again while the reply was being written; one reply will answer all of it`);
         return;
       }
       redrafts.delete(customer);
       if (refused) log.warn(`[bot] ${customer}: Claude declined to answer; handing the chat over`);
       const { text, handoff, skip } = refused ? { text: "", handoff: true, skip: false } : parseReply(raw);
+      if (!text && !handoff) record(log, customer, "skip", ref, skip ? "model_skip" : "empty_response");
       if (skip && !handoff) log.log(`[bot] ${customer}: no reply needed (an automatic reply, or a typo fix)`);
 
       if (text) {
-        await send(customer, text);
+        const sentRefs = await send(customer, text);
+        record(log, customer, "bot_reply", ref, handoff ? "before_handoff" : "answer", { sentRefs });
         // Right after the message it answers. Messages that came while it was being sent (or after MAX_REDRAFTS
         // drops) come after it and get their own reply.
         const at = convo.messages.indexOf(answering);
@@ -124,6 +145,7 @@ export function createAssistant({ ai, settings, profile, store, send, alert = as
         }
       }
       if (handoff) {
+        record(log, customer, "handoff", ref, refused ? "refusal" : "model_handoff");
         pause(customer, "handed over");
         const lastUser = [...convo.messages].reverse().find((m) => m.role === "user");
         await alert(customer,
@@ -133,7 +155,8 @@ export function createAssistant({ ai, settings, profile, store, send, alert = as
         );
       }
     } catch (e) {
-      log.error(`[bot] ${customer}: could not reply: ${e.message}`);
+      record(log, customer, "error", ref, "reply_failed", { status: Number(e.status) || undefined });
+      log.error(`[bot] ${customer}: could not reply`);
       await alert(customer, `The bot couldn't answer {who} (${e.message}). Reply in the Instagram app.`);
     } finally {
       busy.delete(customer);

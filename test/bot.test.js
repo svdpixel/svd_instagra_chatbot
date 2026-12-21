@@ -11,6 +11,8 @@ import { createClaude } from "../src/claude.js";
 import { loadConfig } from "../src/config.js";
 import { splitText } from "../src/instagram.js";
 import { systemPrompt, svdPixel } from "../src/profile.js";
+import { automaticReason } from "../src/automatic.js";
+import { messageRef } from "../src/events.js";
 
 const SECRET = "test-app-secret";
 const GRAPH = "https://graph.facebook.com/v27.0";
@@ -254,11 +256,53 @@ test("someone who keeps writing still gets an answer: after 3 dropped replies th
   assert.deepEqual(bot.sends().slice(sendsBefore).map((s) => s.body.message.text), ["reply 4", "reply 5"]);
 });
 
-test("[SKIP] (an automatic reply): nothing is sent or handed over, and their next message gets an answer", async () => {
+test("automatic reply rules catch receipts and away notices while preserving customer requests", () => {
+  for (const text of [
+    "Hi, thanks for contacting us. We've received your message and appreciate you getting in touch.",
+    "svdpixel Thank you for contacting Example. I am away from socials at the moment and will reply to your message as soon as possible. Book at https://example.org/?id=1",
+    "Thanks for your message! We’re away at the moment and will get back to you as soon as possible.",
+    "Thank you for your message. We’ll respond shortly.",
+    "Auto reply: How can we help you today?",
+    "Спасибо, что написали! Мы ответим в ближайшее время.",
+    "გამარჯობა! მადლობა, რომ დაგვიკავშირდით. მალე გიპასუხებთ.",
+    "Auto-reply: Back Monday",
+  ]) assert.ok(automaticReason(text), text);
+  for (const text of [
+    "Yes show me", "Thanks for getting in touch!", "I appreciate the offer but I’m solid, thank you for reaching out.",
+    "I'm away right now, please send the demo", "Thanks for contacting us. We received your message. How much?",
+    "Thanks for contacting us! I'm currently away but please send me the demo.",
+    "I got your message", "Спасибо, что написали! Сколько стоит?", "მადლობა! რა ღირს?",
+  ]) assert.equal(automaticReason(text), null, text);
+});
+
+test("rules skip before AI, leave later messages alone and log decisions without message text", async () => {
+  const b = await makeBot();
+  const receipt = "Thanks for contacting our studio! We've received your message.";
+  await b.echo("C99", "original", "Would you like a demo?");
+  await b.dm("C99", "receipt", receipt);
+  await settle();
+  assert.equal(b.calls.length + b.sends().length + b.telegrams().length, 0);
+  assert.equal(b.paused("C99"), false);
+  b.reply = "A person will reply. [HANDOFF]";
+  await b.dm("C99", "real", "Please send a private example");
+  await b.dm("C99", "again", receipt);
+  await settle();
+  assert.deepEqual(b.calls[0].messages, [{ role: "user", content: "Please send a private example" }]);
+  assert.equal(b.sends().length, 1);
+  const events = b.logs.filter((s) => s.startsWith("{")).map((s) => JSON.parse(s));
+  assert.deepEqual(events.map((e) => e.event), ["manual_outbound", "skip", "inbound", "skip", "bot_reply", "handoff"]);
+  assert.equal(events[1].reason, "receipt_en");
+  assert.equal(events[4].ref, messageRef("real"));
+  assert.equal(events[4].sentRefs[0], messageRef("bot-mid-1"));
+  assert.ok(events.every((e) => e.customer === "C99" && Date.parse(e.at)));
+  assert.doesNotMatch(b.logs.join(" "), /private example|A person will reply|contacting our studio|Would you like a demo/);
+});
+
+test("[SKIP] is a fallback for unusual away messages the rules do not catch", async () => {
   await bot.echo("C17", "human-5", "Hi! Want me to show you an example of a portfolio site?");
   bot.reply = "[SKIP]";
   const sendsBefore = bot.sends().length, tgBefore = bot.telegrams().length;
-  await bot.dm("C17", "s-1", "Thanks for contacting us! We've received your message.");
+  await bot.dm("C17", "s-1", "The studio is on a retreat. Back on Monday!");
   await settle();
   assert.equal(bot.sends().length, sendsBefore);
   assert.equal(bot.telegrams().length, tgBefore);
@@ -267,7 +311,7 @@ test("[SKIP] (an automatic reply): nothing is sent or handed over, and their nex
   bot.reply = "Sure, give us a little time to put it together, and we'll send it here.";
   await bot.dm("C17", "s-2", "yes show me");
   await settle();
-  assert.deepEqual(bot.calls.at(-1).messages.map((m) => m.content), ["Thanks for contacting us! We've received your message.", "yes show me"]);
+  assert.deepEqual(bot.calls.at(-1).messages.map((m) => m.content), ["The studio is on a retreat. Back on Monday!", "yes show me"]);
   assert.deepEqual(bot.sends().slice(sendsBefore).map((s) => s.body.message.text), ["Sure, give us a little time to put it together, and we'll send it here."]);
 });
 
