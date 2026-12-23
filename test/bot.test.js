@@ -12,6 +12,7 @@ import { loadConfig } from "../src/config.js";
 import { splitText } from "../src/instagram.js";
 import { systemPrompt, svdPixel } from "../src/profile.js";
 import { automaticReason } from "../src/automatic.js";
+import { declineReason } from "../src/decline.js";
 import { messageRef } from "../src/events.js";
 
 const SECRET = "test-app-secret";
@@ -296,6 +297,75 @@ test("rules skip before AI, leave later messages alone and log decisions without
   assert.equal(events[4].sentRefs[0], messageRef("bot-mid-1"));
   assert.ok(events.every((e) => e.customer === "C99" && Date.parse(e.at)));
   assert.doesNotMatch(b.logs.join(" "), /private example|A person will reply|contacting our studio|Would you like a demo/);
+});
+
+test("standalone declines are distinct from receipts, questions and factual answers", () => {
+  for (const text of [
+    "No", "NO, thanks! 🙏", "No thank you.", "Not interested", "I'm all set for now.",
+    "Thank you, but we're not looking for a demo at the moment.", "Thanks, we're not looking for AI assistant demos right now.",
+    "I appreciate the offer but I'm solid, thanks for reaching out.", "Please don't contact us again.",
+    "Нет, спасибо!", "Спасибо, нас не интересует.", "Нам это не нужно.", "არა, მადლობა!", "არ გვაინტერესებს", "ara madloba",
+  ]) {
+    assert.equal(declineReason(text), "decline", text);
+    assert.equal(automaticReason(text), null, text);
+  }
+  for (const text of [
+    "No thanks, how much is a website?", "No thanks to the demo, please send your pricing",
+    "I'm not interested in a site but I want a chatbot", "No problem", "Thanks!", "I have no website",
+    "Нет, покажите пример", "არა, რა ღირს?", "არა, საიტი მინდა", "No, I meant a shop.",
+  ]) assert.equal(declineReason(text), null, text);
+  assert.equal(declineReason("No", { role: "assistant", content: "Do you have a website?" }), null);
+  assert.equal(declineReason("No", { role: "assistant", content: "Would you like an example?" }), "decline");
+  assert.equal(declineReason("Thanks, take care!", { declined: true }), "after_decline");
+  assert.equal(declineReason("Thanks, can you do Shopify?", { declined: true }), null);
+});
+
+test("a refusal and closing messages get zero replies, then a new request gets a normal answer", async () => {
+  const b = await makeBot({ MAX_REPLIES_PER_DAY: "1" });
+  await b.echo("shop", "offer", "Would you like a demo?");
+  await b.dm("shop", "decline", "No, thanks.");
+  await settle();
+  await b.dm("shop", "close", "Take care!");
+  await settle();
+  assert.equal(b.calls.length + b.sends().length + b.telegrams().length, 0);
+  assert.equal(b.paused("shop"), false);
+  const events = b.logs.filter((s) => s.startsWith("{")).map((s) => JSON.parse(s));
+  assert.deepEqual(events.filter((e) => e.event === "skip").map((e) => e.reason), ["decline", "after_decline"]);
+  assert.doesNotMatch(b.logs.join(" "), /No, thanks|Take care/);
+  b.reply = "Yes, it works on WhatsApp.";
+  await b.dm("shop", "new", "Does it work on WhatsApp?");
+  await settle();
+  assert.equal(b.calls.length, 1);
+  assert.equal(b.sends().length, 1);
+  assert.equal(b.sends()[0].body.message.text, "Yes, it works on WhatsApp.");
+});
+
+test("a decline cancels pending or in-flight replies, including a draft with a handoff", async () => {
+  const b = await makeBot();
+  await b.dm("pending", "first", "Tell me more");
+  await b.dm("pending", "cancel", "Not interested");
+  await settle();
+  assert.equal(b.calls.length, 0);
+  b.reply = async () => {
+    await b.dm("draft", "decline", "No thank you!");
+    return { text: "We'll reply here. [HANDOFF]", refused: false };
+  };
+  await b.dm("draft", "question", "How much for a chatbot?");
+  await wait(240);
+  assert.equal(b.calls.length, 1);
+  assert.equal(b.sends().length + b.telegrams().length, 0);
+  assert.equal(b.paused("draft"), false);
+  assert.ok(b.logs.some((s) => s.includes("superseded_by_decline")));
+});
+
+test("indirect declines can be skipped by the model without handoff", async () => {
+  const b = await makeBot();
+  b.reply = "[SKIP]";
+  await b.dm("studio", "indirect", "Our designer has it covered, cheers.");
+  await settle();
+  assert.match(b.calls[0].system, /declines the offer.*\[SKIP\]/);
+  assert.equal(b.sends().length + b.telegrams().length, 0);
+  assert.equal(b.paused("studio"), false);
 });
 
 test("[SKIP] is a fallback for unusual away messages the rules do not catch", async () => {

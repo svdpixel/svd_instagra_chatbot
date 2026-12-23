@@ -2,8 +2,8 @@
 // happens and passes in send(customer, text).
 // - It waits a few seconds, so several quick messages get one answer. If they write again while a reply is being
 //   written, that reply is dropped and the next one answers everything (after MAX_REDRAFTS drops it sends anyway).
-// - Claude can leave a message unanswered with [SKIP]: an automatic reply (an instant reply or away message), or a
-//   message that only fixes a typo in one it already answered. The chat stays open for their next message.
+// - Declines end the exchange silently. Claude can also skip indirect refusals, receipts and typo fixes.
+//   The chat stays open for a new customer request.
 // - It stays out of a chat for HUMAN_PAUSE_HOURS when a person replies by hand after the customer wrote, or after
 //   it hands the chat over. A hand-typed first message (outreach) doesn't pause it, unless PAUSE_AFTER_OUTREACH=true:
 //   the customer's reply then gets an answer, with that first message as context.
@@ -12,6 +12,7 @@
 
 import { systemPrompt, conversationNotes } from "./profile.js";
 import { automaticReason } from "./automatic.js";
+import { declineReason } from "./decline.js";
 import { record } from "./events.js";
 
 const MAX_HISTORY = 20; // messages kept per conversation
@@ -64,11 +65,21 @@ export function createAssistant({ ai, settings, profile, store, send, alert = as
     noteCustomer(customer);
     const convo = conversation(customer);
     const previous = convo.messages.at(-1);
+    const decline = declineReason(text, previous);
+    convo.messages.push({ role: "user", content: text.slice(0, 2000), ref, declined: Boolean(decline) });
+    trim(convo);
+    if (decline) {
+      // A refusal supersedes earlier questions, even in a burst of quick messages.
+      clearTimeout(timers.get(customer));
+      timers.delete(customer);
+      rerun.delete(customer);
+      redrafts.delete(customer);
+      record(log, customer, "skip", ref, decline);
+      return;
+    }
     if (timers.has(customer) && previous?.role === "user") {
       record(log, customer, "merged", previous.ref, "quick_messages", { nextRef: ref });
     }
-    convo.messages.push({ role: "user", content: text.slice(0, 2000), ref });
-    trim(convo);
     schedule(customer);
   }
 
@@ -116,6 +127,8 @@ export function createAssistant({ ai, settings, profile, store, send, alert = as
 
       const { text: raw, refused } = await generate(convo);
       if (isPaused(customer)) return record(log, customer, "skip", ref, "manual_takeover");
+      // Never send a stale draft after a decline, even at the redraft limit.
+      if (convo.messages.at(-1)?.declined) return record(log, customer, "skip", ref, "superseded_by_decline");
       if (convo.messages.at(-1) !== answering && (redrafts.get(customer) || 0) < MAX_REDRAFTS) {
         // They wrote again while it was being written: drop it, so that one reply answers everything.
         redrafts.set(customer, (redrafts.get(customer) || 0) + 1);
@@ -128,7 +141,7 @@ export function createAssistant({ ai, settings, profile, store, send, alert = as
       if (refused) log.warn(`[bot] ${customer}: Claude declined to answer; handing the chat over`);
       const { text, handoff, skip } = refused ? { text: "", handoff: true, skip: false } : parseReply(raw);
       if (!text && !handoff) record(log, customer, "skip", ref, skip ? "model_skip" : "empty_response");
-      if (skip && !handoff) log.log(`[bot] ${customer}: no reply needed (an automatic reply, or a typo fix)`);
+      if (skip && !handoff) log.log(`[bot] ${customer}: no reply needed`);
 
       if (text) {
         const sentRefs = await send(customer, text);

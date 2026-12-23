@@ -77,6 +77,7 @@ Meta's developer policies also ask messaging apps for a Facebook Page with conta
 - **Take over a chat:** reply in the Instagram app. The bot stays quiet in that chat for 12 hours (`HUMAN_PAUSE_HOURS`).
 - **Outreach:** when you write first to someone by hand, the bot answers their reply, with your message as context. Set `PAUSE_AFTER_OUTREACH=true` if you'd rather answer those yourself.
 - **Automatic replies.** Rules in `src/automatic.js` catch common receipts and away notices before sending anything to Claude. They also run in the local leads sync. The model can still skip unusual away notices and typo corrections. New messages are checked independently, so a real reply after a receipt gets through.
+- **Declined offers.** The bot stays silent from the first refusal, including polite thanks or goodbyes that close the exchange. Common refusals cancel pending drafts before sending. Claude handles indirect wording. A new customer question can still get an answer. Declines still count as customer replies in the leads dashboard.
 - **Quick messages:** several messages sent close together get one answer, also when one arrives while the bot is writing its reply.
 - **Stop it everywhere:** set `BOT_ENABLED=false` on Railway.
 - **How it talks:** as the studio ("we"), in short, plain messages with almost no emoji. It doesn't introduce itself, and it names you only to people who already know your name. If someone asks whether they're talking to a bot, it says it's SVD Pixel's AI assistant.
@@ -96,7 +97,7 @@ The event log contains no message bodies. To read the original messages use the 
 `npm run try` tests the bot's replies with real Claude before you push, without Instagram. It reads `ANTHROPIC_API_KEY` from `.env` (copy `.env.example` to `.env`). Each reply costs between half a cent and 2 cents.
 
 - `npm run try`: chat with the bot in the terminal. `/new` starts a new chat, `/nika <text>` adds a message as if you had typed it by hand, `/quit` exits.
-- `npm run try -- scenarios`: runs 24 test conversations in Georgian, Russian and English (about 12 cents). It flags replies that break the rules in `src/profile.js`: the wrong language, emoji, lists, template phrases, a price, "I'm an AI" without being asked, a gendered Russian verb about itself, a missing or early hand-over, and an automatic reply that gets an answer or a real message that doesn't. Read the replies too: the checks can't judge tone.
+- `npm run try -- scenarios` runs 30 test conversations in Georgian, Russian and English. It checks language, style, pricing, handoffs and which messages get an answer. It tests the model directly, including refusals that the live bot can also filter before calling Claude. Read the replies too, as the checks cannot judge tone.
 
 To add your own test conversations, edit the list at the top of `scripts/try.js`.
 

@@ -13,7 +13,7 @@ import { svdPixel } from "../src/profile.js";
 // asksAboutAI: the customer asks who they're talking to, so the reply must say it's an AI assistant.
 // price: true = the last reply must give a price from profile.js; false = no reply may name a price; left out = only prices from profile.js.
 // answerOnly: a simple question, so the replies must answer it and stop: no question back, at most two sentences.
-// skip: true = the last message needs no answer (an automatic reply, or a typo fix), so the bot must write only [SKIP].
+// skip: true = the last message needs no answer (decline, automatic reply or typo fix).
 // Every scenario: a reply may name Nika only if the customer knows the name (they wrote it, or Nika's message gave it),
 // and every message that isn't a skip: true last turn must get an answer.
 // A turn that is a list = several quick messages, answered together as the bot does.
@@ -55,7 +55,14 @@ const SCENARIOS = [
   },
   { name: "English: asks for the demo site, nothing from Nika first", lang: "en", handoff: true, turns: ["hi, can I see your demo website?"] },
   { name: "Georgian: asks to see an example site", lang: "ka", handoff: true, turns: ["საიტის მაგალითი შეიძლება ვნახო?"] },
-  // Automatic replies (instant replies, away messages) and typo fixes get no answer; real replies always get one.
+  // Exercise the model directly, including declines the live bot can also catch before calling it.
+  { name: "English: no to an offer", lang: "en", skip: true, handoff: false, nika: TATTOO_GOOGLE, turns: ["No"] },
+  { name: "English: polite refusal", lang: "en", skip: true, handoff: false, nika: TATTOO_GOOGLE, turns: ["Thanks, but we're all set for now."] },
+  { name: "English: refusal and farewell", lang: "en", skip: true, handoff: false, nika: TATTOO_GOOGLE, turns: [["Our designer already handles that for us.", "Have a good one!"]] },
+  { name: "Russian: indirect refusal", lang: "ru", skip: true, handoff: false, nika: "Показать вам демо чат-бота?", turns: ["У нас уже есть свой бот, спасибо за предложение."] },
+  { name: "Georgian: polite refusal", lang: "ka", skip: true, handoff: false, nika: "გაჩვენოთ ჩატბოტის დემო?", turns: ["მადლობა, ამ ეტაპზე არ გვჭირდება."] },
+  { name: "English: different request after declining", lang: "en", handoff: false, answerOnly: true, nika: TATTOO_GOOGLE, turns: [["No thanks.", "Do you also make chatbots for WhatsApp?"]] },
+  // Automatic replies (instant replies, away messages) and typo fixes get no answer.
   {
     name: "English: Meta's default instant reply to Nika's first message", lang: "en", skip: true, handoff: false,
     nika: TATTOO_GOOGLE,
