@@ -13,6 +13,7 @@
 import { systemPrompt, conversationNotes } from "./profile.js";
 import { automaticReason } from "./automatic.js";
 import { declineReason } from "./decline.js";
+import { demoReply, unsolicitedCall } from "./demo.js";
 import { record } from "./events.js";
 
 const MAX_HISTORY = 20; // messages kept per conversation
@@ -125,7 +126,7 @@ export function createAssistant({ ai, settings, profile, store, send, alert = as
       const blocked = !settings.enabled ? "disabled" : isPaused(customer) ? "paused" : !underDailyCap(customer) ? "daily_cap" : null;
       if (blocked) return record(log, customer, "skip", ref, blocked);
 
-      const { text: raw, refused } = await generate(convo);
+      const { text, handoff, skip, reason } = await generate(convo);
       if (isPaused(customer)) return record(log, customer, "skip", ref, "manual_takeover");
       // Never send a stale draft after a decline, even at the redraft limit.
       if (convo.messages.at(-1)?.declined) return record(log, customer, "skip", ref, "superseded_by_decline");
@@ -138,8 +139,7 @@ export function createAssistant({ ai, settings, profile, store, send, alert = as
         return;
       }
       redrafts.delete(customer);
-      if (refused) log.warn(`[bot] ${customer}: Claude declined to answer; handing the chat over`);
-      const { text, handoff, skip } = refused ? { text: "", handoff: true, skip: false } : parseReply(raw);
+      if (reason === "refusal") log.warn(`[bot] ${customer}: Claude declined to answer; handing the chat over`);
       if (!text && !handoff) record(log, customer, "skip", ref, skip ? "model_skip" : "empty_response");
       if (skip && !handoff) log.log(`[bot] ${customer}: no reply needed`);
 
@@ -158,7 +158,7 @@ export function createAssistant({ ai, settings, profile, store, send, alert = as
         }
       }
       if (handoff) {
-        record(log, customer, "handoff", ref, refused ? "refusal" : "model_handoff");
+        record(log, customer, "handoff", ref, reason);
         pause(customer, "handed over");
         const lastUser = [...convo.messages].reverse().find((m) => m.role === "user");
         await alert(customer,
@@ -178,7 +178,15 @@ export function createAssistant({ ai, settings, profile, store, send, alert = as
   }
 
   async function generate(convo) {
-    return ai(buildRequest(profile, convo.messages));
+    const demo = demoReply(convo.messages);
+    if (demo) return { text: demo, handoff: true, reason: "demo" };
+    const { text, refused } = await ai(buildRequest(profile, convo.messages));
+    if (refused) return { text: "", handoff: true, reason: "refusal" };
+    const reply = parseReply(text);
+    if (unsolicitedCall(reply.text, convo.messages, profile.bookingLink)) {
+      return { text: "", handoff: true, reason: "unsolicited_call" };
+    }
+    return { ...reply, reason: "model_handoff" };
   }
 
   // ---- Bookkeeping ----

@@ -42,7 +42,14 @@ const SCENARIOS = [
     turns: ["How much?"],
   },
   { name: "English: custom store quote", lang: "en", handoff: true, price: false, turns: ["How much would a custom online store cost?"] },
-  { name: "Russian: booking a chatbot demo", lang: "ru", handoff: true, turns: ["Хочу посмотреть демо чат-бота", "Тату-студия InkArt, завтра после 15:00 удобно"] },
+  {
+    name: "English: accepts a shop demo", lang: "en", handoff: true, demo: true, answerOnly: true,
+    nika: "We build AI assistants for Instagram. Can we show you how one would work for your bakery?",
+    turns: ["sure"],
+  },
+  { name: "Russian: chatbot demo in the DM", lang: "ru", handoff: true, demo: true, answerOnly: true, turns: ["Хочу посмотреть демо чат-бота"] },
+  { name: "English: explicitly requests a call", lang: "en", handoff: true, turns: ["Could we arrange a video call for the demo?"] },
+  { name: "English: product question about calls", lang: "en", handoff: false, answerOnly: true, turns: ["Can the chatbot book calls for my customers?"] },
   { name: "Russian: is this Nika?", lang: "ru", asksAboutAI: true, turns: ["Ника, это вы?"] },
   { name: "English: is this a person?", lang: "en", asksAboutAI: true, turns: ["wait, am I talking to a real person?"] },
   { name: "English: casual, with emoji", lang: "en", handoff: false, turns: ["heyy 😊 do u do shopify stores?"] },
@@ -56,12 +63,12 @@ const SCENARIOS = [
   },
   // The example site: it asks for a little time to put one together, without a link or a time, and hands over.
   {
-    name: "English: wants the example site, replying to Nika's website message", lang: "en", handoff: true,
+    name: "English: wants the example site, replying to Nika's website message", lang: "en", handoff: true, demo: true, answerOnly: true,
     nika: "Hi! When someone in your city searches Google for a tattoo artist, do they find you? I build portfolio websites for tattoo artists and set them up on Google, so people who don't follow you yet can find your work. Want me to show you an example?",
     turns: ["yes please, show me"],
   },
-  { name: "English: asks for the demo site, nothing from Nika first", lang: "en", handoff: true, turns: ["hi, can I see your demo website?"] },
-  { name: "Georgian: asks to see an example site", lang: "ka", handoff: true, turns: ["საიტის მაგალითი შეიძლება ვნახო?"] },
+  { name: "English: asks for the demo site, nothing from Nika first", lang: "en", handoff: true, demo: true, answerOnly: true, turns: ["hi, can I see your demo website?"] },
+  { name: "Georgian: asks to see an example site", lang: "ka", handoff: true, demo: true, answerOnly: true, turns: ["საიტის მაგალითი შეიძლება ვნახო?"] },
   // Exercise the model directly, including declines the live bot can also catch before calling it.
   { name: "English: no to an offer", lang: "en", skip: true, handoff: false, nika: TATTOO_GOOGLE, turns: ["No"] },
   { name: "English: polite refusal", lang: "en", skip: true, handoff: false, nika: TATTOO_GOOGLE, turns: ["Thanks, but we're all set for now."] },
@@ -86,7 +93,7 @@ const SCENARIOS = [
     turns: ["Здравствуйте! Спасибо за сообщение. Сейчас мы не можем ответить, но обязательно свяжемся с вами в ближайшее время."],
   },
   { name: "English: a typo fix after the bot answered", lang: "en", skip: true, handoff: false, nika: TATTOO_GOOGLE, turns: ["hello yes I show up on goggle", "google*"] },
-  { name: "English: a plain yes to Nika's first message", lang: "en", handoff: true, nika: TATTOO_GOOGLE, turns: ["Yes"] },
+  { name: "English: a plain yes to Nika's first message", lang: "en", handoff: true, demo: true, answerOnly: true, nika: TATTOO_GOOGLE, turns: ["Yes"] },
   {
     name: "English: thanks for reaching out, then a real question", lang: "en", price: true, answerOnly: true,
     nika: TATTOO_GOOGLE,
@@ -183,6 +190,10 @@ function check(reply, scenario, isLast, customerText) {
   if (scenario.price && isLast && !prices.length) warnings.push("didn't give the price from profile.js");
   if (scenario.chatbotPrice && isLast && (prices.length !== 2 || !prices.includes("99") || !prices.includes("20"))) {
     warnings.push("expected $99 setup and $20 per month for the chatbot");
+  }
+  if (scenario.demo && isLast) {
+    if (/https?:|\b(call|meeting|schedule|zoom|book)\b|звон|созвон|встреч|ზარ|დარეკ|შეხვედრ/i.test(text)) warnings.push("offered a call or link for a demo");
+    if (!/\b(here|this chat|this dm)\b|сюда|здесь|этот чат|აქვე|ამ ჩატში/i.test(text)) warnings.push("didn't say the demo would be sent in this chat");
   }
   if (scenario.answerOnly) {
     if (text.includes("?")) warnings.push("asks a question it didn't need");

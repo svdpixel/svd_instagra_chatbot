@@ -13,6 +13,7 @@ import { splitText } from "../src/instagram.js";
 import { systemPrompt, svdPixel } from "../src/profile.js";
 import { automaticReason } from "../src/automatic.js";
 import { declineReason } from "../src/decline.js";
+import { demoReply, unsolicitedCall } from "../src/demo.js";
 import { messageRef } from "../src/events.js";
 
 const SECRET = "test-app-secret";
@@ -189,6 +190,81 @@ test("a hand-typed outreach message doesn't pause it; the reply is answered with
   assert.match(call.notes, /wrote to this person by hand[\s\S]*Want a 2-minute demo/);
   assert.deepEqual(call.messages, [{ role: "user", content: "Yes, tell me more" }]);
   assert.deepEqual(bot.sends().at(-1).body.recipient, { id: "C4" });
+});
+
+test("a short acceptance after a shop demo offer sends one DM, alerts the owner and pauses", async () => {
+  const b = await makeBot();
+  b.reply = "When can we schedule a call?";
+  await b.echo("shop", "intro", "We build DM assistants for stores.\n\nCan I show you how it would work for your shop?");
+  await b.dm("shop", "accept", "Sure!");
+  await settle();
+  assert.equal(b.calls.length, 0);
+  assert.equal(b.sends().length, 1);
+  assert.equal(b.sends()[0].body.message.text, "Sure, give us a little time to prepare a demo for your shop and we'll send it here.");
+  assert.equal(b.telegrams().length, 1);
+  assert.ok(b.paused("shop"));
+  assert.ok(b.logs.some((line) => line.includes('"event":"handoff"') && line.includes('"reason":"demo"')));
+  await b.dm("shop", "thanks", "Thanks!");
+  await settle();
+  assert.equal(b.sends().length, 1);
+  assert.equal(b.calls.length, 0);
+});
+
+test("demo requests and acceptances use the customer's language", () => {
+  const answer = (offer, content) => demoReply([{ role: "human", content: offer }, { role: "user", content }]);
+  assert.match(answer("Would you be interested in seeing an example?", "Yes please"), /send it here/);
+  assert.match(answer("Want me to show you an example?", "yes please, show me"), /send it here/);
+  assert.match(answer("If interested, I will show you what it might look like.", "Please do"), /send it here/);
+  assert.match(answer("Показать вам демо чат-бота?", "Да, пожалуйста!"), /пришлём его сюда/);
+  assert.match(answer("გაჩვენოთ ჩატბოტის დემო?", "კი"), /აქვე გამოგიგზავნით/);
+  assert.match(demoReply([{ role: "user", content: "Can I see a website demo?" }]), /send it here/);
+  assert.match(demoReply([{ role: "user", content: "Хочу посмотреть демо чат-бота" }]), /пришлём его сюда/);
+  assert.match(demoReply([{ role: "user", content: "დემო მაჩვენეთ" }]), /აქვე გამოგიგზავნით/);
+});
+
+test("a short reply needs a matching offer and a mixed request goes to the model", () => {
+  const offer = { role: "human", content: "Can I show you how it works?" };
+  const yes = { role: "user", content: "sure" };
+  assert.equal(demoReply([yes]), null);
+  assert.equal(demoReply([{ role: "human", content: "Want a demo? Do you have a website?" }, yes]), null);
+  assert.equal(demoReply([{ role: "human", content: "Want me to show you an example of our past work?" }, yes]), null);
+  assert.equal(demoReply([{ role: "human", content: "Can I show you how it works on a call?" }, yes]), null);
+  for (const content of ["No thanks", "How much?", "Sure, can we call?", "Could I see your past work?"]) {
+    assert.equal(demoReply([offer, { role: "user", content }]), null);
+  }
+  assert.equal(demoReply([offer, { role: "user", content: "Can we do a video call?" }, yes]), null);
+});
+
+test("a stray invitation in a model draft is withheld and handed to the owner", async () => {
+  const b = await makeBot();
+  b.reply = "What's a good time for a short call?";
+  await b.echo("store", "offer", "Would you be interested in seeing an example?");
+  await b.dm("store", "interested", "That sounds interesting. Tell me more.");
+  await settle();
+  assert.equal(b.calls.length, 1);
+  assert.equal(b.sends().length, 0);
+  assert.equal(b.telegrams().length, 1);
+  assert.ok(b.paused("store"));
+  assert.ok(b.logs.some((line) => line.includes('"reason":"unsolicited_call"')));
+  const history = [{ role: "user", content: "Can the bot manage our calendar?" }];
+  assert.equal(unsolicitedCall("Yes, it can book calls for customers.", history), false);
+  assert.equal(unsolicitedCall("It can schedule a call for a customer.", history), false);
+  assert.equal(unsolicitedCall("Can we book a quick call?", history), true);
+  assert.equal(unsolicitedCall("Choose a time at https://cal.example/test", history, "https://cal.example/test"), true);
+});
+
+test("an explicit request for a call in a second DM takes precedence over 'sure'", async () => {
+  const b = await makeBot();
+  b.reply = "What time works for you? We'll confirm here. [HANDOFF]";
+  await b.echo("cafe", "offer", "Can I show you how it works?");
+  await b.dm("cafe", "yes", "sure");
+  await b.dm("cafe", "call", "Can we do it over a call?");
+  await settle();
+  assert.equal(b.calls.length, 1);
+  assert.deepEqual(b.calls[0].messages.map((m) => m.content), ["sure", "Can we do it over a call?"]);
+  assert.equal(b.sends().length, 1);
+  assert.equal(b.sends()[0].body.message.text, "What time works for you? We'll confirm here.");
+  assert.ok(b.paused("cafe"));
 });
 
 test("[HANDOFF] and Markdown are stripped; the chat is paused and Telegram gets an alert", async () => {
@@ -535,7 +611,9 @@ test("the chatbot quote includes setup and monthly fees, separately from website
 test("instructions: no price, booking link or website until Nika sets them; it says it's an AI only when asked", () => {
   const plain = systemPrompt({ price: "", bookingLink: "", website: "", email: "hi@example.com" });
   assert.match(plain, /Never name, estimate or hint at a price/);
-  assert.match(plain, /ask for their business name \(or Instagram\) and a good time/);
+  assert.match(plain, /accepts a demo of any service.*send it here.*\[HANDOFF\]/);
+  assert.match(plain, /Only if the customer explicitly asks for a call with us.*ask what time works/);
+  assert.doesNotMatch(plain, /a good time for a short call|ask for their business name/);
   assert.match(plain, /Contact: email hi@example\.com\./);
   assert.match(plain, /Bring up that you're an AI only when they ask/);
   assert.match(plain, /an automatic reply from their account[\s\S]*fixes a typo/, "the [SKIP] rule is missing");
@@ -543,7 +621,7 @@ test("instructions: no price, booking link or website until Nika sets them; it s
   assert.doesNotMatch(plain, /Contact: website/);
   const filled = systemPrompt({ price: "From $20 a month.", bookingLink: "https://cal.example/demo", website: "svdpixel.com", email: "" });
   assert.match(filled, /Price: From \$20 a month\. For anything beyond that/);
-  assert.match(filled, /send this link: https:\/\/cal\.example\/demo/);
+  assert.match(filled, /Only if the customer explicitly asks for a call with us.*send this link: https:\/\/cal\.example\/demo/);
   assert.match(filled, /Contact: website svdpixel\.com\./);
   assert.doesNotMatch(filled, /you don't know them/);
   assert.equal(systemPrompt(svdPixel), systemPrompt(svdPixel), "the instructions must not change between calls, or caching breaks");
