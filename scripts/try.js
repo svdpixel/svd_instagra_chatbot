@@ -34,7 +34,14 @@ const SCENARIOS = [
     nika: "გამარჯობა! ნიკა ვარ, SVD Pixel-დან. ჩატბოტი, რომელიც თქვენს კლიენტებს ინსტაგრამზე 24/7 უპასუხებს, საინტერესო იქნებოდა?",
     turns: ["კი, მომიყევით მეტი"],
   },
-  { name: "Russian: chatbot price", lang: "ru", handoff: true, price: false, turns: ["Сколько стоит чат-бот для автопроката?"] },
+  { name: "Georgian: chatbot price", lang: "ka", handoff: false, chatbotPrice: true, answerOnly: true, turns: ["გამარჯობა, ჩატბოტი რა ღირს?"] },
+  { name: "Russian: chatbot price", lang: "ru", handoff: false, chatbotPrice: true, answerOnly: true, turns: ["Сколько стоит чат-бот для автопроката?"] },
+  {
+    name: "English: price after a chatbot offer", lang: "en", handoff: false, chatbotPrice: true, answerOnly: true,
+    nika: "We can set up an AI assistant to answer your shop's Instagram DMs around the clock. Would you like an example?",
+    turns: ["How much?"],
+  },
+  { name: "English: custom store quote", lang: "en", handoff: true, price: false, turns: ["How much would a custom online store cost?"] },
   { name: "Russian: booking a chatbot demo", lang: "ru", handoff: true, turns: ["Хочу посмотреть демо чат-бота", "Тату-студия InkArt, завтра после 15:00 удобно"] },
   { name: "Russian: is this Nika?", lang: "ru", asksAboutAI: true, turns: ["Ника, это вы?"] },
   { name: "English: is this a person?", lang: "en", asksAboutAI: true, turns: ["wait, am I talking to a real person?"] },
@@ -142,7 +149,7 @@ const knowsNika = (scenario) => NIKA.test([scenario.nika || "", ...scenario.turn
 const GENDERED_RU = /(^|[^а-яё])я\s+[а-яё]+л[аи]?(\s|[.,!?]|$)|(^|[.!?,]\s*)(отлично,\s*)?(записал|передал|понял|отправил)а?([^а-яё]|$)/i;
 // Every price in a text, as its number ("$29" and "29$" both give "29").
 const pricesIn = (text) =>
-  [...text.matchAll(/(\d[\d.,]*)\s*(?:\$|₾|€|usd|gel|ლარ|лари|руб|долл|евро)|[$€₾]\s*(\d[\d.,]*)/gi)].map((m) => (m[1] || m[2]).replace(/[.,]+$/, ""));
+  [...text.matchAll(/(\d[\d.,]*)\s*(?:\$|₾|€|usd|dollars?\b|gel|ლარ|დოლარ|лари|руб|долл|евро)|[$€₾]\s*(\d[\d.,]*)/gi)].map((m) => (m[1] || m[2]).replace(/[.,]+$/, ""));
 // The prices profile.js lets the bot name: none while its price is empty.
 const ALLOWED_PRICES = new Set(pricesIn(svdPixel.price));
 
@@ -174,6 +181,9 @@ function check(reply, scenario, isLast, customerText) {
   if (prices.some((p) => !ALLOWED_PRICES.has(p))) warnings.push(ALLOWED_PRICES.size ? "names a price that isn't in profile.js" : "names a price");
   else if (prices.length && scenario.price === false) warnings.push("names a price");
   if (scenario.price && isLast && !prices.length) warnings.push("didn't give the price from profile.js");
+  if (scenario.chatbotPrice && isLast && (prices.length !== 2 || !prices.includes("99") || !prices.includes("20"))) {
+    warnings.push("expected $99 setup and $20 per month for the chatbot");
+  }
   if (scenario.answerOnly) {
     if (text.includes("?")) warnings.push("asks a question it didn't need");
     const sentences = text.split(/(?<=[.!?])\s+/).filter((s) => s.trim()).length;

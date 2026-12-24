@@ -1,6 +1,6 @@
 # SVD Pixel Instagram assistant
 
-An AI assistant that answers DMs to SVD Pixel's Instagram 24/7 in Georgian, Russian and English. Claude writes the replies. It answers questions about SVD Pixel's services and hands the chat to you for demos, prices and anything it doesn't know.
+An AI assistant that answers DMs to SVD Pixel's Instagram 24/7 in Georgian, Russian and English. Claude writes the replies. It quotes the chatbot and portfolio website prices. It hands demos, custom quotes and unknown details over to you.
 
 It uses only Meta's official Instagram API (the "Unified Login" setup that new Meta apps get), so it can only reply to people who wrote first, within 24 hours. It never starts a conversation.
 
@@ -70,7 +70,7 @@ Meta's developer policies also ask messaging apps for a Facebook Page with conta
 
 1. From a personal Instagram account that has **no role** on the app, DM SVD Pixel. The bot answers within a few seconds; the logs show `message received` and `replied`.
 2. In that chat, reply by hand from SVD Pixel's Instagram. The logs should show `bot paused in this chat for 12 h (someone replied by hand)`. If they don't, Meta isn't telling the bot about your hand-typed replies: tell Claude before you rely on it.
-3. Ask the bot what a chatbot costs. It says we'll reply here and hands the chat over (with a Telegram alert, if set up).
+3. Ask what the chatbot costs. Expect a one-time $99 setup fee plus $20 per month in USD, with no handoff. A custom online store quote still goes to you.
 
 ## Day to day
 
@@ -97,7 +97,7 @@ The event log contains no message bodies. To read the original messages use the 
 `npm run try` tests the bot's replies with real Claude before you push, without Instagram. It reads `ANTHROPIC_API_KEY` from `.env` (copy `.env.example` to `.env`). Each reply costs between half a cent and 2 cents.
 
 - `npm run try`: chat with the bot in the terminal. `/new` starts a new chat, `/nika <text>` adds a message as if you had typed it by hand, `/quit` exits.
-- `npm run try -- scenarios` runs 30 test conversations in Georgian, Russian and English. It checks language, style, pricing, handoffs and which messages get an answer. It tests the model directly, including refusals that the live bot can also filter before calling Claude. Read the replies too, as the checks cannot judge tone.
+- `npm run try -- scenarios` runs sample conversations in Georgian, Russian and English. It checks language, style, pricing, handoffs and which messages get an answer. It tests the model directly, including refusals that the live bot can also filter before calling Claude. Read the replies too, as the checks cannot judge tone.
 
 To add your own test conversations, edit the list at the top of `scripts/try.js`.
 

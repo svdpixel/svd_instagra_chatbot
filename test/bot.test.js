@@ -524,6 +524,14 @@ test("Claude request: cached instructions, notes, low effort, fallbacks on Opus,
   assert.deepEqual(await opus({ system: "S", notes: "", messages: [{ role: "user", content: "x" }] }), { text: "", refused: true });
 });
 
+test("the chatbot quote includes setup and monthly fees, separately from website pricing", () => {
+  const prompt = systemPrompt(svdPixel);
+  assert.match(prompt, /AI chatbot .*?\$99 one-time setup plus \$20 per month/);
+  assert.match(prompt, /Portfolio website .*?\$29, paid once.*?\$29 plus \$14 a month/);
+  assert.doesNotMatch(prompt, /ჩატბოტი რა ღირს\?\s*Reply: [^\n]*\[HANDOFF\]/);
+  assert.doesNotMatch(systemPrompt({ ...svdPixel, price: "" }), /\$(99|20|29|14)\b/);
+});
+
 test("instructions: no price, booking link or website until Nika sets them; it says it's an AI only when asked", () => {
   const plain = systemPrompt({ price: "", bookingLink: "", website: "", email: "hi@example.com" });
   assert.match(plain, /Never name, estimate or hint at a price/);

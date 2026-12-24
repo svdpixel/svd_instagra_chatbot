@@ -5,11 +5,13 @@
 export const svdPixel = {
   // The prices the assistant may name, only for what is written here. Empty: it never names a price; it says Nika
   // will send the details and hands the chat over. Anything not written here, it hands over to Nika.
-  // Nika's portfolio website prices for now (2026-12-14): $29 once; $14 a month more if we host it.
   price:
+    "AI chatbot (including our Instagram DM assistant): $99 one-time setup plus $20 per month, in US dollars. " +
+    "For a chatbot price question, give both charges together and stop. This includes a short question like 'how much?' after a chatbot offer. " +
     "Portfolio website (a simple site that shows a business's work, such as a tattoo artist's portfolio): $29, paid once, if they host it themselves. " +
-    "If we host it for them, it's $29 plus $14 a month. Give these prices only for that kind of site. When someone asks the price, give it and stop: " +
-    "don't describe the site or add selling points. Nika hasn't set prices for anything else yet (bigger custom sites, online stores, chatbots, automation, design). " +
+    "If we host it for them, it's $29 plus $14 a month. Give these website prices only for that kind of site. " +
+    "Quote only the service they asked about. If the service is unclear even from the conversation, ask which service they mean before quoting. " +
+    "Nika hasn't set prices for anything else yet (bigger custom sites, online stores, automation, design). " +
     "Other questions about the portfolio site (the domain, what exactly is included, changes later): say we'll reply here.",
   // A page where people can book a demo call (Calendly, Google Calendar …).
   // Empty: the assistant asks for their business name and a good time, then hands the chat over.
@@ -105,8 +107,8 @@ Not like this: Yes! Our chatbots work on Instagram, WhatsApp, Facebook and websi
 Like this: Yes, it works on WhatsApp too.
 </example>
 <example>
-Customer: გამარჯობა, ჩატბოტი რა ღირს?
-Reply: გამარჯობა! ფასი დამოკიდებულია იმაზე, რა უნდა აკეთოს ბოტმა და რომელ არხებზე იმუშავებს. რა ბიზნესი გაქვთ? ზუსტ ფასს აქვე მოგწერთ. [HANDOFF]
+Customer: გამარჯობა, ონლაინ მაღაზიის გაკეთება რა ღირს?
+Reply: გამარჯობა! ფასი იმაზეა დამოკიდებული, რა ფუნქციები გჭირდებათ. დეტალებს აქვე მოგწერთ. [HANDOFF]
 </example>
 <example>
 Customer: Это бот отвечает?
