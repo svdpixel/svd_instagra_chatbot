@@ -65,6 +65,18 @@ test("simple greetings have no sales pitch or API charge, but questions go to Cl
   assert.equal(calls.length, 1);
 });
 
+test("a delivery request inside an order is not asked a second time", async (t) => {
+  const { send, calls } = await mock(t, { reply: () => response({
+    text: "Delivery next Saturday. Total $73. Would you prefer pickup or delivery?",
+    buttons: ["Pickup", "Delivery"],
+  }) });
+  const r = await send({ ...sample, message: "Chocolate for 12, delivery next Saturday, no writing." });
+  assert.equal(JSON.parse(calls[0].request.messages[0].content).requestedMethod, "delivery");
+  assert.deepEqual(await r.json(), { text: "Delivery next Saturday. Total $73.", buttons: [], showMenu: false });
+  await send({ ...sample, message: "How much is delivery?" });
+  assert.equal(JSON.parse(calls[1].request.messages[0].content).requestedMethod, undefined);
+});
+
 test("only the demo origin may request replies, preflight makes no Claude call", async (t) => {
   const { send, calls } = await mock(t);
   const pre = await send(sample, {}, "OPTIONS");

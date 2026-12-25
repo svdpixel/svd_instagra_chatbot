@@ -80,8 +80,13 @@ function inputFor(body) {
         : { name, price: cents / 100 };
     }),
   };
+  // Make a choice embedded in a longer order as clear as tapping a button.
+  const delivery = /\b(delivery|deliver|delivered)\b/i.test(message);
+  const pickup = /\b(pickup|pick up|pick-up)\b/i.test(message);
+  const explicit = delivery !== pickup && !/\?|\b(not|no longer|don't|without|instead of|how much|do you|can you)\b/i.test(message);
   return JSON.stringify({
     business,
+    ...(explicit && b.kind !== "booking" ? { requestedMethod: delivery ? "delivery" : "pickup" } : {}),
     history: history.map(({ customer, shop }) => ({ customer, shop })),
     message,
   });
@@ -93,7 +98,7 @@ export async function previewReply(client, input, signal) {
       model,
       // Claude counts reasoning and the final structured reply against the same limit.
       max_tokens: 3072,
-      system,
+      system: system + "\nFor orders, check all details in the latest message and history before asking anything. If requestedMethod is present it is already selected. Never ask for pickup versus delivery again or suggest those buttons. 'No writing' completes the inscription step. When all details are present, finish with a short summary and ask only for confirmation.",
       output_config: { effort: "low", format },
       messages: [{ role: "user", content: input }],
     },
@@ -106,6 +111,14 @@ export async function previewReply(client, input, signal) {
   }
   const output = JSON.parse(response.content.find((b) => b.type === "text")?.text ?? "{}");
   if (!valid(output.text, 1200) || !Array.isArray(output.buttons)) throw new Error("Invalid reply");
+  const { requestedMethod } = JSON.parse(input);
+  if (requestedMethod && output.mode === "order") {
+    const summary = output.text.replace(/[^.!?\n]*(?:pick[ -]?up or delivery|delivery or pick[ -]?up)[^.!?\n]*\?\s*$/i, "").trim();
+    if (summary && summary !== output.text.trim()) {
+      output.text = summary;
+      output.buttons = [];
+    }
+  }
   const buttons = ["choose", "order"].includes(output.mode)
     ? output.buttons.filter((s) => valid(s, 60) && !/[\r\n$]/.test(s) && Array.from(s.trim()).length <= 20)
     : [];
